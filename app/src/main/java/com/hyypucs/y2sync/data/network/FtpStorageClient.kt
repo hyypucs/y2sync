@@ -8,7 +8,6 @@ import org.apache.commons.net.ftp.FTPClient
 import org.apache.commons.net.ftp.FTPReply
 import org.apache.commons.net.ftp.FTPSClient
 import java.io.Closeable
-import java.io.InputStream
 import java.net.URI
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -80,8 +79,11 @@ class FtpStorageClient @Inject constructor() : RemoteStorageClient {
         depth: String
     ): Result<List<WebDavResource>> {
         return withContext(Dispatchers.IO) {
-            val ftp = createConnectedFtpClient(server, password)
+            var ftpRef: FTPClient? = null
             try {
+                // 접속·인증 실패도 예외 전파가 아니라 Result.failure로 돌려야 호출부의 실패 처리와 맞는다
+                val ftp = createConnectedFtpClient(server, password)
+                ftpRef = ftp
                 val targetPath = if (remotePath.startsWith("/")) remotePath else "/$remotePath"
                 val files = ftp.listFiles(targetPath)
                 val list = mutableListOf<WebDavResource>()
@@ -107,7 +109,9 @@ class FtpStorageClient @Inject constructor() : RemoteStorageClient {
             } catch (e: Exception) {
                 Result.failure(e)
             } finally {
-                try { if (ftp.isConnected) { ftp.logout(); ftp.disconnect() } } catch (_: Exception) {}
+                try {
+                    ftpRef?.let { if (it.isConnected) { it.logout(); it.disconnect() } }
+                } catch (_: Exception) {}
             }
         }
     }
