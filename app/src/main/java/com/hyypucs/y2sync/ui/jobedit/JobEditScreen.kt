@@ -462,7 +462,7 @@ fun JobEditScreen(
             OutlinedTextField(
                 value = state.wifiDailyMaxCount,
                 onValueChange = { viewModel.onWifiDailyMaxCountChange(it.filter { ch -> ch.isDigit() }.take(9)) },
-                label = { Text("Wi-Fi 일일 최대 다운로드 개수 (0: 무제한)") },
+                label = { Text("Wi-Fi 일일 최대 다운로드 개수 (기본: 1000, 0: 무제한)") },
                 supportingText = {
                     val count = state.wifiDailyMaxCount.toIntOrNull() ?: 0
                     if (count > 0) {
@@ -476,31 +476,38 @@ fun JobEditScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // 셀룰러(4G/5G) 정책
+            // Wi-Fi에서만 다운로드 (셀룰러 차단) 토글
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text("모바일 데이터(4G/5G) 다운로드 허용", style = MaterialTheme.typography.bodyLarge)
+                    Text("Wi-Fi에서만 다운로드", style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        if (state.allowCellular) "셀룰러 환경에서도 설정된 한도 내에서 동기화합니다." else "Wi-Fi에 연결되었을 때만 동기화합니다 (권장).",
+                        if (!state.allowCellular) {
+                            "Wi-Fi에 연결되었을 때만 동기화합니다 (모바일 데이터 차단)."
+                        } else {
+                            "모바일 데이터(4G/5G) 환경에서도 설정된 일일 한도 내에서 동기화합니다."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Switch(
-                    checked = state.allowCellular,
-                    onCheckedChange = { viewModel.onAllowCellularChange(it) }
+                    checked = !state.allowCellular,
+                    onCheckedChange = { wifiOnlyChecked ->
+                        viewModel.onAllowCellularChange(!wifiOnlyChecked)
+                    }
                 )
             }
 
+            // 'Wi-Fi에서만 다운로드'가 OFF인 경우(즉 모바일 데이터 허용 시) 모바일 limit 세팅 화면 표시
             if (state.allowCellular) {
                 OutlinedTextField(
                     value = state.cellularDailyMaxMb,
                     onValueChange = { viewModel.onCellularDailyMaxMbChange(it.filter { ch -> ch.isDigit() }.take(9)) },
-                    label = { Text("모바일 데이터 일일 트래픽 한도 (MB, 0: 무제한)") },
+                    label = { Text("모바일 일일 MB 한도 (기본: 500MB, 0: 무제한)") },
                     supportingText = {
                         val mb = state.cellularDailyMaxMb.toLongOrNull() ?: 0L
                         if (mb > 0L) {
@@ -517,7 +524,7 @@ fun JobEditScreen(
                 OutlinedTextField(
                     value = state.cellularDailyMaxCount,
                     onValueChange = { viewModel.onCellularDailyMaxCountChange(it.filter { ch -> ch.isDigit() }.take(9)) },
-                    label = { Text("모바일 데이터 일일 최대 다운로드 개수 (0: 무제한)") },
+                    label = { Text("모바일 일일 파일 수 (기본: 100개, 0: 무제한)") },
                     supportingText = {
                         val count = state.cellularDailyMaxCount.toIntOrNull() ?: 0
                         if (count > 0) {

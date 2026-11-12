@@ -34,13 +34,13 @@ data class DownloadJobEntity(
     @ColumnInfo(name = "mediastore_subfolder")
     val mediaStoreSubfolder: String = "y2sync", // Pictures 하위 디렉토리명
     @ColumnInfo(name = "wifi_daily_max_count")
-    val wifiDailyMaxCount: Int = 0, // Wi-Fi 일일 최대 다운로드 개수 (0 = 무제한)
+    val wifiDailyMaxCount: Int = 1000, // Wi-Fi 일일 최대 다운로드 개수 (기본 1000개, 0 = 무제한)
     @ColumnInfo(name = "allow_cellular")
-    val allowCellular: Boolean = false, // 4G/5G 모바일 데이터 다운로드 허용 여부
+    val allowCellular: Boolean = false, // 4G/5G 모바일 데이터 다운로드 허용 여부 (기본 false: Wi-Fi 전용)
     @ColumnInfo(name = "cellular_daily_max_mb")
-    val cellularDailyMaxMb: Long = 0L, // 모바일 일일 최대 트래픽 한도 (MB 단위, 0 = 무제한)
+    val cellularDailyMaxMb: Long = 500L, // 모바일 일일 최대 트래픽 한도 (MB 단위, 기본 500MB, 0 = 무제한)
     @ColumnInfo(name = "cellular_daily_max_count")
-    val cellularDailyMaxCount: Int = 0, // 모바일 일일 최대 다운로드 개수 (0 = 무제한)
+    val cellularDailyMaxCount: Int = 100, // 모바일 일일 최대 다운로드 개수 (기본 100개, 0 = 무제한)
     @ColumnInfo(name = "min_free_storage_mb")
     val minFreeStorageMb: Long = 1024L, // 기기 최소 보장 잔여 용량 (기본 1024MB = 1GB)
     @ColumnInfo(name = "auto_delete_hours")
