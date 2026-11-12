@@ -88,21 +88,30 @@ class WebDavClient @Inject constructor() {
         }
     }
 
+    /**
+     * HTTP Range 헤더를 지원하여 이어받기(Resume)가 가능한 다운로드 스트림을 오픈합니다.
+     * @param bytesDownloaded 이미 다운로드받은 바이트 수 (0 이상이면 bytes=bytesDownloaded- 요청)
+     */
     fun openDownloadStream(
         baseUrl: String,
         remotePath: String,
         username: String,
-        password: String
+        password: String,
+        bytesDownloaded: Long = 0L
     ): Pair<Response, InputStream> {
         val fullUrl = buildFullUrl(baseUrl, remotePath)
-        val request = Request.Builder()
+        val requestBuilder = Request.Builder()
             .url(fullUrl)
             .header("Authorization", Credentials.basic(username, password))
             .get()
-            .build()
 
-        val response = okHttpClient.newCall(request).execute()
-        if (!response.isSuccessful) {
+        if (bytesDownloaded > 0L) {
+            requestBuilder.header("Range", "bytes=$bytesDownloaded-")
+        }
+
+        val response = okHttpClient.newCall(requestBuilder.build()).execute()
+        // 200 OK (전체) 또는 206 Partial Content (이어받기) 확인
+        if (!response.isSuccessful && response.code != 206) {
             response.close()
             throw IllegalStateException("Failed to download: HTTP ${response.code}")
         }

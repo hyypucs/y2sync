@@ -26,6 +26,7 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.InputStream
 import java.io.OutputStream
 import java.util.ArrayDeque
 
@@ -49,6 +50,8 @@ class DownloadWorker @AssistedInject constructor(
         )
     }
 
+    private var wifiDisconnected = false
+
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val activeJobs = repository.getActiveJobs()
         if (activeJobs.isEmpty()) {
@@ -58,24 +61,40 @@ class DownloadWorker @AssistedInject constructor(
         createNotificationChannel()
         setForeground(createForegroundInfo("미디어 동기화 준비 중..."))
 
-        val connectivityManager =
-            appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val activeNetwork = connectivityManager.activeNetwork
-        val networkCaps = connectivityManager.getNetworkCapabilities(activeNetwork)
-        val isWifi = networkCaps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-        val isCellular = networkCaps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+        val isWifi = isCurrentWifiConnected()
+        val isCellular = isCurrentCellularConnected()
 
         for (job in activeJobs) {
-            if (isStopped) break
+            if (isStopped || wifiDisconnected) break
 
-            if (job.wifiOnly && !isWifi) {
+            if (job.wifiOnly && !isCurrentWifiConnected()) {
+                repository.insertLog(job.id, job.title, "WARNING", "", "Wi-Fi 미연결 상태로 다운로드 대기")
                 continue
             }
 
             processJob(job, isCellular)
         }
 
-        Result.success()
+        if (wifiDisconnected) {
+            // Wi-Fi 연결 끊김으로 중단된 경우 WorkManager에 재시도(Retry)를 요청하여 Wi-Fi 복구 시 자동 재개
+            Result.retry()
+        } else {
+            Result.success()
+        }
+    }
+
+    private fun isCurrentWifiConnected(): Boolean {
+        val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val net = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(net) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+    }
+
+    private fun isCurrentCellularConnected(): Boolean {
+        val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val net = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(net) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
     }
 
     private suspend fun processJob(job: DownloadJobEntity, isCellular: Boolean) {
@@ -99,7 +118,7 @@ class DownloadWorker @AssistedInject constructor(
         val queue = ArrayDeque<String>()
         queue.add(job.remotePath)
 
-        while (queue.isNotEmpty() && !isStopped) {
+        while (queue.isNotEmpty() && !isStopped && !wifiDisconnected) {
             val currentPath = queue.poll() ?: break
             val listResult = webDavClient.listResources(
                 baseUrl = server.baseUrl,
@@ -112,7 +131,13 @@ class DownloadWorker @AssistedInject constructor(
             val resources = listResult.getOrNull().orEmpty()
 
             for (res in resources) {
-                if (isStopped) break
+                if (isStopped || wifiDisconnected) break
+
+                if (job.wifiOnly && !isCurrentWifiConnected()) {
+                    wifiDisconnected = true
+                    repository.insertLog(job.id, job.title, "WARNING", res.name, "다운로드 중 Wi-Fi 끊김 감지 -> 중지 후 Wi-Fi 재연결 대기")
+                    break
+                }
 
                 if (res.isDirectory) {
                     queue.add(res.path)
@@ -120,7 +145,6 @@ class DownloadWorker @AssistedInject constructor(
                     if (!isSupportedMediaFile(res.name)) continue
                     if (repository.isFileAlreadyDownloaded(res.path)) continue
 
-                    // [안전장치 1] 기기 저장공간 안전 마진 검증 (저장소 부족 시 다운로드 즉시 중단)
                     if (!storageSafetyManager.hasSafeStorageMargin(res.contentLength, job.minFreeStorageMb)) {
                         notifyStorageLow(job.title, storageSafetyManager.getAvailableStorageMb(), job.minFreeStorageMb)
                         repository.insertLog(
@@ -133,22 +157,20 @@ class DownloadWorker @AssistedInject constructor(
                         return
                     }
 
-                    // [안전장치 2] 일일 최대 다운로드 개수 초과 방지
                     if (job.dailyMaxCount > 0 && currentDownloadedCount >= job.dailyMaxCount) {
                         repository.insertLog(job.id, job.title, "INFO", "", "일일 최대 다운로드 개수(${job.dailyMaxCount}개) 도달")
                         return
                     }
 
-                    // [안전장치 3] 모바일 데이터 사용량 초과 방지
                     if (isCellular && (currentMobileBytes + res.contentLength > maxMobileBytes)) {
                         repository.insertLog(job.id, job.title, "WARNING", "", "일일 모바일 데이터 한도 초과로 중단")
                         return
                     }
 
                     val success = if (job.saveToMediaStore) {
-                        downloadToMediaStore(server.baseUrl, server.username, password, res, job)
+                        downloadToMediaStoreWithResume(server.baseUrl, server.username, password, res, job)
                     } else {
-                        downloadToSaf(server.baseUrl, server.username, password, res, localDir!!, job)
+                        downloadToSafWithResume(server.baseUrl, server.username, password, res, localDir!!, job)
                     }
 
                     if (success) {
@@ -164,15 +186,13 @@ class DownloadWorker @AssistedInject constructor(
                             res.name,
                             "다운로드 완료 ($sizeMb MB) -> ${if (job.saveToMediaStore) "구글포토 미디어스토어" else "로컬 폴더"}"
                         )
-                    } else {
-                        repository.insertLog(job.id, job.title, "ERROR", res.name, "다운로드 실패")
                     }
                 }
             }
         }
     }
 
-    private suspend fun downloadToMediaStore(
+    private suspend fun downloadToMediaStoreWithResume(
         baseUrl: String,
         user: String,
         pass: String,
@@ -180,15 +200,32 @@ class DownloadWorker @AssistedInject constructor(
         job: DownloadJobEntity
     ): Boolean {
         return try {
-            setForeground(createForegroundInfo("구글포토 동기화 폴더로 다운로드: ${res.name}"))
-            val (response, inputStream) = webDavClient.openDownloadStream(baseUrl, res.path, user, pass)
+            setForeground(createForegroundInfo("구글포토 폴더 다운로드 중: ${res.name}"))
+            val (response, inputStream) = webDavClient.openDownloadStream(baseUrl, res.path, user, pass, 0L)
             response.use {
                 inputStream.use { stream ->
-                    val savedUri = mediaStoreHelper.saveMediaStream(
+                    val (savedUri, copiedBytes) = mediaStoreHelper.saveMediaStream(
                         fileName = res.name,
                         subFolder = job.mediaStoreSubfolder.ifBlank { "y2sync" },
-                        inputStream = stream
-                    ) ?: return false
+                        inputStream = stream,
+                        append = false,
+                        onProgress = { currentCopied ->
+                            if (job.wifiOnly && !isCurrentWifiConnected()) {
+                                wifiDisconnected = true
+                                false // 스트림 중단
+                            } else {
+                                !isStopped
+                            }
+                        }
+                    )
+
+                    if (wifiDisconnected) {
+                        return false
+                    }
+
+                    if (savedUri == null || (res.contentLength > 0 && copiedBytes < res.contentLength)) {
+                        return false
+                    }
 
                     val expireAt = if (job.autoDeleteHours > 0) {
                         System.currentTimeMillis() + (job.autoDeleteHours.toLong() * 3600 * 1000)
@@ -217,7 +254,7 @@ class DownloadWorker @AssistedInject constructor(
         }
     }
 
-    private suspend fun downloadToSaf(
+    private suspend fun downloadToSafWithResume(
         baseUrl: String,
         user: String,
         pass: String,
@@ -227,24 +264,51 @@ class DownloadWorker @AssistedInject constructor(
     ): Boolean {
         return try {
             setForeground(createForegroundInfo("로컬 다운로드 중: ${res.name}"))
-            val tempName = "${res.name}.tmp_${System.currentTimeMillis()}"
-            val tempFile = localDir.createFile("application/octet-stream", tempName) ?: return false
+            val partName = "${res.name}.part"
+            var partFile = localDir.findFile(partName)
+            var existingLength = partFile?.length() ?: 0L
 
-            val (response, inputStream) = webDavClient.openDownloadStream(baseUrl, res.path, user, pass)
+            if (partFile == null) {
+                partFile = localDir.createFile("application/octet-stream", partName) ?: return false
+                existingLength = 0L
+            }
+
+            val (response, inputStream) = webDavClient.openDownloadStream(
+                baseUrl = baseUrl,
+                remotePath = res.path,
+                username = user,
+                password = pass,
+                bytesDownloaded = existingLength
+            )
+
             response.use {
                 inputStream.use { input ->
-                    val outputStream: OutputStream? = appContext.contentResolver.openOutputStream(tempFile.uri)
-                    if (outputStream == null) {
-                        tempFile.delete()
-                        return false
-                    }
+                    val outputStream = appContext.contentResolver.openOutputStream(
+                        partFile.uri,
+                        if (existingLength > 0L) "wa" else "w"
+                    ) ?: return false
+
                     outputStream.use { output ->
-                        input.copyTo(output)
+                        val buffer = ByteArray(8192)
+                        var bytesRead: Int
+                        while (input.read(buffer).also { bytesRead = it } != -1) {
+                            if (job.wifiOnly && !isCurrentWifiConnected()) {
+                                wifiDisconnected = true
+                                output.flush()
+                                return false
+                            }
+                            if (isStopped) {
+                                output.flush()
+                                return false
+                            }
+                            output.write(buffer, 0, bytesRead)
+                        }
+                        output.flush()
                     }
                 }
             }
 
-            tempFile.renameTo(res.name)
+            partFile.renameTo(res.name)
 
             val expireAt = if (job.autoDeleteHours > 0) {
                 System.currentTimeMillis() + (job.autoDeleteHours.toLong() * 3600 * 1000)
@@ -256,7 +320,7 @@ class DownloadWorker @AssistedInject constructor(
                 DownloadedFileEntity(
                     jobId = job.id,
                     remotePath = res.path,
-                    localFileUri = tempFile.uri.toString(),
+                    localFileUri = partFile.uri.toString(),
                     fileName = res.name,
                     fileSize = res.contentLength,
                     isMediaStore = false,
