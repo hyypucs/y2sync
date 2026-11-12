@@ -344,6 +344,14 @@ fun JobEditScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            OutlinedTextField(
+                value = state.autoScanIntervalMinutes,
+                onValueChange = { viewModel.onAutoScanIntervalMinutesChange(it) },
+                label = { Text("원격 서버 신규 파일 자동 모니터링/스캔 주기 (분 단위, 0: 수동)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth()
+            )
+
             Spacer(modifier = Modifier.height(16.dp))
             Button(
                 onClick = { viewModel.saveJob() },

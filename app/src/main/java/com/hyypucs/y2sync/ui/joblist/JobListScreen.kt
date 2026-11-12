@@ -166,7 +166,7 @@ fun JobItemCard(
                 style = MaterialTheme.typography.bodySmall
             )
             Text(
-                "조건: ${if (job.wifiOnly) "Wi-Fi 전용" else "모바일 데이터 허용"} | 잔여용량보장: ${job.minFreeStorageMb}MB | 자동삭제: ${if (job.autoDeleteHours > 0) "${job.autoDeleteHours}시간 후" else "영구보관"}",
+                "조건: ${if (job.wifiOnly) "Wi-Fi 전용" else "모바일 허용"} | 모니터링: ${if (job.autoScanIntervalMinutes > 0) "${job.autoScanIntervalMinutes}분 주기" else "수동"} | 잔여용량보장: ${job.minFreeStorageMb}MB | 자동삭제: ${if (job.autoDeleteHours > 0) "${job.autoDeleteHours}시간 후" else "영구보관"}",
                 style = MaterialTheme.typography.bodySmall
             )
             Row(

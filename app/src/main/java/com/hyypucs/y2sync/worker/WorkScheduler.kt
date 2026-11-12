@@ -16,21 +16,22 @@ object WorkScheduler {
     private const val CLEANUP_PERIODIC_WORK_NAME = "y2sync_cleanup_periodic"
     private const val DOWNLOAD_IMMEDIATE_WORK_NAME = "y2sync_download_immediate"
 
-    fun schedulePeriodicWork(context: Context) {
+    fun schedulePeriodicWork(context: Context, minScanIntervalMinutes: Long = 15) {
         val workManager = WorkManager.getInstance(context)
 
-        // 1. 다운로드 정기 워커 (1시간 주기, 네트워크 연결 시 실행)
+        // 1. 다운로드 및 신규 파일 모니터링 정기 워커 (최소 15분 주기, WorkManager 제약 준수)
         val downloadConstraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
 
-        val downloadRequest = PeriodicWorkRequestBuilder<DownloadWorker>(1, TimeUnit.HOURS)
+        val interval = maxOf(15L, minScanIntervalMinutes)
+        val downloadRequest = PeriodicWorkRequestBuilder<DownloadWorker>(interval, TimeUnit.MINUTES)
             .setConstraints(downloadConstraints)
             .build()
 
         workManager.enqueueUniquePeriodicWork(
             DOWNLOAD_PERIODIC_WORK_NAME,
-            ExistingPeriodicWorkPolicy.KEEP,
+            ExistingPeriodicWorkPolicy.UPDATE,
             downloadRequest
         )
 

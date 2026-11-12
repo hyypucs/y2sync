@@ -29,6 +29,7 @@ data class JobEditUiState(
     val dailyMaxMobileMb: String = "0",
     val minFreeStorageMb: String = "1024",
     val autoDeleteHours: String = "2",
+    val autoScanIntervalMinutes: String = "60",
     val serverName: String = "",
     val serverProtocol: String = "WEBDAV", // WEBDAV, SMB, FTP, SFTP
     val serverBaseUrl: String = "https://",
@@ -82,6 +83,7 @@ class JobEditViewModel @Inject constructor(
                         dailyMaxMobileMb = job.dailyMaxMobileMb.toString(),
                         minFreeStorageMb = job.minFreeStorageMb.toString(),
                         autoDeleteHours = job.autoDeleteHours.toString(),
+                        autoScanIntervalMinutes = job.autoScanIntervalMinutes.toString(),
                         serverName = server?.name.orEmpty(),
                         serverProtocol = server?.protocol ?: "WEBDAV",
                         serverBaseUrl = server?.baseUrl ?: "https://",
@@ -105,6 +107,7 @@ class JobEditViewModel @Inject constructor(
     fun onDailyMaxMobileMbChange(v: String) { _uiState.value = _uiState.value.copy(dailyMaxMobileMb = v) }
     fun onMinFreeStorageMbChange(v: String) { _uiState.value = _uiState.value.copy(minFreeStorageMb = v) }
     fun onAutoDeleteHoursChange(v: String) { _uiState.value = _uiState.value.copy(autoDeleteHours = v) }
+    fun onAutoScanIntervalMinutesChange(v: String) { _uiState.value = _uiState.value.copy(autoScanIntervalMinutes = v) }
 
     fun onServerNameChange(v: String) { _uiState.value = _uiState.value.copy(serverName = v) }
     fun onServerProtocolChange(v: String) {
@@ -185,6 +188,7 @@ class JobEditViewModel @Inject constructor(
                 dailyMaxMobileMb = state.dailyMaxMobileMb.toLongOrNull() ?: 0L,
                 minFreeStorageMb = state.minFreeStorageMb.toLongOrNull() ?: 1024L,
                 autoDeleteHours = state.autoDeleteHours.toIntOrNull() ?: 0,
+                autoScanIntervalMinutes = state.autoScanIntervalMinutes.toIntOrNull() ?: 60,
                 isActive = true
             )
 
