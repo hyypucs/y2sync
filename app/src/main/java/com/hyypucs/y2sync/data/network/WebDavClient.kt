@@ -32,10 +32,10 @@ class WebDavClient @Inject constructor() {
         </D:propfind>
     """.trimIndent()
 
-    suspend fun testConnection(baseUrl: String, username: String, password: String):Result<Boolean> {
+    suspend fun testConnection(baseUrl: String, rootPath: String, username: String, password: String): Result<Boolean> {
         return withContext(Dispatchers.IO) {
             try {
-                val fullUrl = buildFullUrl(baseUrl, "/")
+                val fullUrl = buildFullUrl(baseUrl, rootPath)
                 val request = Request.Builder()
                     .url(fullUrl)
                     .header("Authorization", Credentials.basic(username, password))
@@ -110,7 +110,7 @@ class WebDavClient @Inject constructor() {
         return Pair(response, body.byteStream())
     }
 
-    private fun buildFullUrl(baseUrl: String, path: String): String {
+    fun buildFullUrl(baseUrl: String, path: String): String {
         val base = baseUrl.trimEnd('/')
         val rel = if (path.startsWith("/")) path else "/$path"
         return "$base$rel"

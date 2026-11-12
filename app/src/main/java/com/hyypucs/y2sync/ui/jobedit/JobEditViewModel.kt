@@ -22,28 +22,31 @@ data class JobEditUiState(
     val serverId: Long = 0L,
     val remotePath: String = "/",
     val localTreeUri: String = "",
-    val saveToMediaStore: Boolean = true, // 구글포토 연동을 기본값으로 활성화
+    val saveToMediaStore: Boolean = true,
     val mediaStoreSubfolder: String = "y2sync",
     val wifiOnly: Boolean = true,
     val dailyMaxCount: String = "0",
     val dailyMaxMobileMb: String = "0",
-    val minFreeStorageMb: String = "1024", // 최소 잔여 용량 안전장치 (기본 1GB)
-    val autoDeleteHours: String = "2", // 구글포토 백업 여유시간 고려 기본 2시간
+    val minFreeStorageMb: String = "1024",
+    val autoDeleteHours: String = "2",
     val serverName: String = "",
     val serverBaseUrl: String = "https://",
+    val serverRootPath: String = "/",
     val serverUsername: String = "",
     val serverPassword: String = "",
     val isTestingConnection: Boolean = false,
     val connectionTestResult: String? = null,
     val currentDeviceFreeMb: Long = 0L,
-    val isSaved: Boolean = false
+    val isSaved: Boolean = false,
+    val showWebDavPicker: Boolean = false,
+    val showLocalPicker: Boolean = false
 )
 
 @HiltViewModel
 class JobEditViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val repository: SyncRepository,
-    private val webDavClient: WebDavClient,
+    val webDavClient: WebDavClient,
     private val storageSafetyManager: StorageSafetyManager
 ) : ViewModel() {
 
@@ -79,6 +82,7 @@ class JobEditViewModel @Inject constructor(
                         autoDeleteHours = job.autoDeleteHours.toString(),
                         serverName = server?.name.orEmpty(),
                         serverBaseUrl = server?.baseUrl ?: "https://",
+                        serverRootPath = server?.rootPath ?: "/",
                         serverUsername = server?.username.orEmpty(),
                         serverPassword = pwd
                     )
@@ -100,8 +104,12 @@ class JobEditViewModel @Inject constructor(
 
     fun onServerNameChange(v: String) { _uiState.value = _uiState.value.copy(serverName = v) }
     fun onServerBaseUrlChange(v: String) { _uiState.value = _uiState.value.copy(serverBaseUrl = v) }
+    fun onServerRootPathChange(v: String) { _uiState.value = _uiState.value.copy(serverRootPath = v) }
     fun onServerUsernameChange(v: String) { _uiState.value = _uiState.value.copy(serverUsername = v) }
     fun onServerPasswordChange(v: String) { _uiState.value = _uiState.value.copy(serverPassword = v) }
+
+    fun setShowWebDavPicker(show: Boolean) { _uiState.value = _uiState.value.copy(showWebDavPicker = show) }
+    fun setShowLocalPicker(show: Boolean) { _uiState.value = _uiState.value.copy(showLocalPicker = show) }
 
     fun testConnection() {
         viewModelScope.launch {
@@ -109,6 +117,7 @@ class JobEditViewModel @Inject constructor(
             val state = _uiState.value
             val res = webDavClient.testConnection(
                 baseUrl = state.serverBaseUrl,
+                rootPath = state.serverRootPath.ifBlank { "/" },
                 username = state.serverUsername,
                 password = state.serverPassword
             )
@@ -126,6 +135,7 @@ class JobEditViewModel @Inject constructor(
                 id = state.serverId,
                 name = state.serverName.ifBlank { "기본 WebDAV 서버" },
                 baseUrl = state.serverBaseUrl,
+                rootPath = state.serverRootPath.ifBlank { "/" },
                 username = state.serverUsername
             )
             val serverId = repository.saveServer(server, state.serverPassword)

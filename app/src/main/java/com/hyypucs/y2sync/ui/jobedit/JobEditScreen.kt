@@ -12,11 +12,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -40,6 +42,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.hyypucs.y2sync.ui.components.LocalDirectoryPickerDialog
+import com.hyypucs.y2sync.ui.components.WebDavDirectoryPickerDialog
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -54,6 +58,31 @@ fun JobEditScreen(
         if (state.isSaved) {
             onNavigateBack()
         }
+    }
+
+    if (state.showWebDavPicker) {
+        WebDavDirectoryPickerDialog(
+            baseUrl = state.serverBaseUrl,
+            rootPath = state.serverRootPath,
+            initialPath = state.remotePath,
+            username = state.serverUsername,
+            password = state.serverPassword,
+            webDavClient = viewModel.webDavClient,
+            onDismiss = { viewModel.setShowWebDavPicker(false) },
+            onSelectDirectory = { selectedPath ->
+                viewModel.onRemotePathChange(selectedPath)
+            }
+        )
+    }
+
+    if (state.showLocalPicker) {
+        LocalDirectoryPickerDialog(
+            initialPath = state.localTreeUri,
+            onDismiss = { viewModel.setShowLocalPicker(false) },
+            onSelectDirectory = { selectedPath ->
+                viewModel.onLocalTreeUriChange(selectedPath)
+            }
+        )
     }
 
     val directoryLauncher = rememberLauncherForActivityResult(
@@ -99,7 +128,13 @@ fun JobEditScreen(
             OutlinedTextField(
                 value = state.serverBaseUrl,
                 onValueChange = { viewModel.onServerBaseUrlChange(it) },
-                label = { Text("서버 URL (예: https://dav.example.com)") },
+                label = { Text("서버 호스트/URL (예: https://dav.example.com:5006)") },
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = state.serverRootPath,
+                onValueChange = { viewModel.onServerRootPathChange(it) },
+                label = { Text("WebDAV 루트 경로 (예: /remote.php/webdav 또는 /)") },
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
@@ -134,12 +169,27 @@ fun JobEditScreen(
 
             Spacer(modifier = Modifier.height(4.dp))
             Text("원격 및 저장소 설정", style = MaterialTheme.typography.titleMedium)
-            OutlinedTextField(
-                value = state.remotePath,
-                onValueChange = { viewModel.onRemotePathChange(it) },
-                label = { Text("원격 대상 디렉토리 (예: /dashcam/videos)") },
-                modifier = Modifier.fillMaxWidth()
-            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = state.remotePath,
+                    onValueChange = { viewModel.onRemotePathChange(it) },
+                    label = { Text("원격 대상 디렉토리 (예: /videos)") },
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                OutlinedButton(
+                    onClick = { viewModel.setShowWebDavPicker(true) },
+                    modifier = Modifier.height(56.dp)
+                ) {
+                    Icon(Icons.Default.Folder, contentDescription = null)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("탐색")
+                }
+            }
 
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -177,15 +227,27 @@ fun JobEditScreen(
             }
 
             if (!state.saveToMediaStore) {
-                OutlinedButton(
-                    onClick = { directoryLauncher.launch(null) },
-                    modifier = Modifier.fillMaxWidth()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(if (state.localTreeUri.isBlank()) "로컬 다운로드 저장 폴더 선택 (SAF)" else "폴더 선택 완료")
+                    OutlinedButton(
+                        onClick = { viewModel.setShowLocalPicker(true) },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Folder, contentDescription = null)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(if (state.localTreeUri.isBlank()) "로컬 디렉토리 탐색 선택" else "로컬 폴더 변경")
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    OutlinedButton(onClick = { directoryLauncher.launch(null) }) {
+                        Text("SAF 피커")
+                    }
                 }
+
                 if (state.localTreeUri.isNotBlank()) {
                     Text(
-                        text = "URI: ${state.localTreeUri}",
+                        text = "선택된 경로/URI: ${state.localTreeUri}",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
