@@ -26,4 +26,10 @@ interface SyncLogDao {
 
     @Query("SELECT COUNT(*) FROM sync_logs")
     fun getTotalLogCountFlow(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM sync_logs")
+    suspend fun getTotalLogCount(): Int
+
+    @Query("DELETE FROM sync_logs WHERE id NOT IN (SELECT id FROM sync_logs ORDER BY timestamp DESC LIMIT :maxCount)")
+    suspend fun pruneOldLogs(maxCount: Int)
 }

@@ -150,6 +150,10 @@ class SyncRepository @Inject constructor(
 
     fun getTotalLogCountFlow(): Flow<Int> = syncLogDao.getTotalLogCountFlow()
 
+    companion object {
+        const val MAX_LOG_RETENTION_COUNT = 5000
+    }
+
     suspend fun insertLog(
         jobId: Long,
         jobTitle: String,
@@ -158,7 +162,7 @@ class SyncRepository @Inject constructor(
         message: String,
         remotePath: String = ""
     ): Long {
-        return syncLogDao.insertLog(
+        val insertedId = syncLogDao.insertLog(
             SyncLogEntity(
                 jobId = jobId,
                 jobTitle = jobTitle,
@@ -168,6 +172,14 @@ class SyncRepository @Inject constructor(
                 message = message
             )
         )
+        // 5000건 초과 시 가장 오래된 로그 자동 롤링 정리 (DB 무한 비대화 방지)
+        try {
+            val total = syncLogDao.getTotalLogCount()
+            if (total > MAX_LOG_RETENTION_COUNT + 100) {
+                syncLogDao.pruneOldLogs(MAX_LOG_RETENTION_COUNT)
+            }
+        } catch (_: Exception) {}
+        return insertedId
     }
 
     suspend fun requestRedownload(jobId: Long, remotePath: String, fileName: String) {
