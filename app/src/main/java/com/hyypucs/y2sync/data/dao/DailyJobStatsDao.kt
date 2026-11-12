@@ -48,8 +48,8 @@ interface DailyJobStatsDao {
     suspend fun upsertIncrement(jobId: Long, date: String, wifiCount: Int, cellularCount: Int, cellularBytes: Long)
 
     @Query(
-        "INSERT INTO daily_job_stats (job_id, date, extra_download_count) " +
-            "VALUES (:jobId, :date, :extraCount) " +
+        "INSERT INTO daily_job_stats (job_id, date, wifi_download_count, cellular_download_count, cellular_bytes_used, extra_download_count) " +
+            "VALUES (:jobId, :date, 0, 0, 0, :extraCount) " +
             "ON CONFLICT(job_id, date) DO UPDATE SET " +
             "extra_download_count = extra_download_count + :extraCount"
     )
