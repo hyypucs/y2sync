@@ -1,5 +1,11 @@
 package com.hyypucs.y2sync.ui.joblist
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.History
@@ -78,6 +85,35 @@ fun JobListScreen(
             CenterAlignedTopAppBar(
                 title = { Text("y2sync 다운로드 잡") },
                 actions = {
+                    val powerManager = remember { context.getSystemService(Context.POWER_SERVICE) as? PowerManager }
+                    val isIgnoringBatteryOptimizations = remember(context) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && powerManager != null) {
+                            powerManager.isIgnoringBatteryOptimizations(context.packageName)
+                        } else true
+                    }
+                    if (!isIgnoringBatteryOptimizations) {
+                        IconButton(
+                            onClick = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                    try {
+                                        val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                            data = Uri.parse("package:${context.packageName}")
+                                        }
+                                        context.startActivity(intent)
+                                    } catch (_: Exception) {
+                                        val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                        context.startActivity(fallback)
+                                    }
+                                }
+                            }
+                        ) {
+                            Icon(
+                                Icons.Default.BatteryAlert,
+                                contentDescription = "백그라운드 배터리 최적화 제외 설정",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
                     IconButton(onClick = onNavigateToLogs) {
                         Icon(Icons.Default.History, contentDescription = "동기화 이력 로그")
                     }

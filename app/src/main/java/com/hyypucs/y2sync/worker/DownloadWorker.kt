@@ -9,6 +9,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.webkit.MimeTypeMap
 import androidx.core.app.NotificationCompat
 import androidx.documentfile.provider.DocumentFile
@@ -70,15 +71,33 @@ class DownloadWorker @AssistedInject constructor(
 
         repository.markAllDownloadingAsPaused()
 
-        for (job in activeJobs) {
-            if (isStopped || wifiDisconnected) break
+        // 화면이 꺼져도 CPU가 딥슬립(Deep Sleep)에 빠져 다운로드가 멈추거나 킬되지 않도록 WakeLock 획득
+        val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val wakeLock = powerManager?.newWakeLock(
+            PowerManager.PARTIAL_WAKE_LOCK,
+            "y2sync:DownloadWorkerWakeLock"
+        )?.apply {
+            // 대용량 작업 안전을 위해 최대 6시간 타임아웃 지정 후 획득
+            acquire(6 * 60 * 60 * 1000L)
+        }
 
-            if (!job.allowCellular && !isCurrentWifiConnected()) {
-                repository.insertLog(job.id, job.title, "WARNING", "", "Wi-Fi 미연결 상태로 다운로드 대기 (셀룰러 허용 안 됨)")
-                continue
+        try {
+            for (job in activeJobs) {
+                if (isStopped || wifiDisconnected) break
+
+                if (!job.allowCellular && !isCurrentWifiConnected()) {
+                    repository.insertLog(job.id, job.title, "WARNING", "", "Wi-Fi 미연결 상태로 다운로드 대기 (셀룰러 허용 안 됨)")
+                    continue
+                }
+
+                processJob(job)
             }
-
-            processJob(job)
+        } finally {
+            try {
+                if (wakeLock?.isHeld == true) {
+                    wakeLock.release()
+                }
+            } catch (_: Exception) {}
         }
 
         if (wifiDisconnected) {
