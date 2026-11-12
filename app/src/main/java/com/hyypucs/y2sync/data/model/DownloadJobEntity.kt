@@ -33,6 +33,8 @@ data class DownloadJobEntity(
     val saveToMediaStore: Boolean = false, // 구글포토 백업 연동용 MediaStore 저장 모드
     @ColumnInfo(name = "mediastore_subfolder")
     val mediaStoreSubfolder: String = "y2sync", // Pictures 하위 디렉토리명
+    @ColumnInfo(name = "preserve_timestamp")
+    val preserveTimestamp: Boolean = true, // 원본 파일 생성/수정 시간 유지 (기본 true: 갤러리/구글포토 타임라인 보존)
     @ColumnInfo(name = "wifi_daily_max_count")
     val wifiDailyMaxCount: Int = 1000, // Wi-Fi 일일 최대 다운로드 개수 (기본 1000개, 0 = 무제한)
     @ColumnInfo(name = "allow_cellular")

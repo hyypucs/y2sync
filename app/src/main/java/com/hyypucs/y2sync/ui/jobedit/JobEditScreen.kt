@@ -429,6 +429,33 @@ fun JobEditScreen(
                 }
             }
 
+            // 원본 파일 생성/수정 시간 유지 스위치
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text("원본 파일 생성/수정 시간 유지", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "다운로드 시 파일 날짜를 다운로드 시점이 아닌 서버 원본의 촬영/수정 날짜로 보존합니다 (구글포토/갤러리 타임라인 정렬 보장).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = state.preserveTimestamp,
+                        onCheckedChange = { viewModel.onPreserveTimestampChange(it) }
+                    )
+                }
+            }
+
             Spacer(modifier = Modifier.height(4.dp))
             Text("기기 저장공간 안전장치", style = MaterialTheme.typography.titleMedium)
             Text(

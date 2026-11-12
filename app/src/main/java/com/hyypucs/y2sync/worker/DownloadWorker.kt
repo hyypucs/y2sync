@@ -33,7 +33,9 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.text.SimpleDateFormat
 import java.util.ArrayDeque
+import java.util.Locale
 
 @HiltWorker
 class DownloadWorker @AssistedInject constructor(
@@ -454,12 +456,15 @@ class DownloadWorker @AssistedInject constructor(
                 return DownloadOutcome(false, transferredBytes)
             }
 
+            val remoteTimestampMs = if (job.preserveTimestamp) parseRemoteLastModified(res.lastModified) else null
+
             val finalUriString = if (job.saveToMediaStore) {
                 FileInputStream(tempFile).use { fis ->
                     val (savedUri, _) = mediaStoreHelper.saveMediaStream(
                         fileName = res.name,
                         subFolder = job.mediaStoreSubfolder.ifBlank { "y2sync" },
-                        inputStream = fis
+                        inputStream = fis,
+                        timestampEpochMs = remoteTimestampMs
                     )
                     savedUri?.toString()
                 }
@@ -472,6 +477,17 @@ class DownloadWorker @AssistedInject constructor(
                     finalFile?.let { ff ->
                         appContext.contentResolver.openOutputStream(ff.uri)?.use { fos ->
                             FileInputStream(tempFile).use { fis -> fis.copyTo(fos) }
+                        }
+                        // 일반 SAF 문서인 경우 문서 제공자가 지원하면 마지막 수정 시간 반영 시도
+                        if (remoteTimestampMs != null && remoteTimestampMs > 0L) {
+                            try {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                    val cv = android.content.ContentValues().apply {
+                                        put(android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED, remoteTimestampMs)
+                                    }
+                                    appContext.contentResolver.update(ff.uri, cv, null, null)
+                                }
+                            } catch (_: Exception) {}
                         }
                         ff.uri.toString()
                     }
@@ -514,6 +530,32 @@ class DownloadWorker @AssistedInject constructor(
             )
             DownloadOutcome(false, transferredBytes)
         }
+    }
+
+    private fun parseRemoteLastModified(raw: String?): Long? {
+        if (raw.isNullOrBlank()) return null
+        // 1. 숫자(타임스탬프 밀리초/초) 형태인 경우 (FTP, SFTP, SMB 등)
+        val numeric = raw.toLongOrNull()
+        if (numeric != null) {
+            // 10자리면 초 단위(UNIX epoch)이므로 밀리초로 변환
+            return if (numeric < 100_000_000_000L) numeric * 1000L else numeric
+        }
+
+        // 2. RFC 1123 날짜 포맷 (WebDAV 기본: "Sun, 06 Nov 1994 08:49:37 GMT")
+        try {
+            val rfc1123Format = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss z", Locale.US)
+            val date = rfc1123Format.parse(raw)
+            if (date != null) return date.time
+        } catch (_: Exception) {}
+
+        // 3. ISO 8601 포맷
+        try {
+            val isoFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
+            val date = isoFormat.parse(raw)
+            if (date != null) return date.time
+        } catch (_: Exception) {}
+
+        return null
     }
 
     private fun isSupportedMediaFile(fileName: String): Boolean {

@@ -31,6 +31,7 @@ class MediaStoreHelper @Inject constructor(
         inputStream: InputStream,
         append: Boolean = false,
         existingUri: Uri? = null,
+        timestampEpochMs: Long? = null,
         onProgress: ((bytesCopied: Long) -> Boolean)? = null
     ): Pair<Uri?, Long> {
         val isVideo = isVideoFile(fileName)
@@ -65,6 +66,15 @@ class MediaStoreHelper @Inject constructor(
             val contentValues = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
                 put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                if (timestampEpochMs != null && timestampEpochMs > 0L) {
+                    put(MediaStore.MediaColumns.DATE_MODIFIED, timestampEpochMs / 1000)
+                    put(MediaStore.MediaColumns.DATE_ADDED, timestampEpochMs / 1000)
+                    if (!isVideo) {
+                        put(MediaStore.Images.Media.DATE_TAKEN, timestampEpochMs)
+                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        put(MediaStore.Video.Media.DATE_TAKEN, timestampEpochMs)
+                    }
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
@@ -117,6 +127,9 @@ class MediaStoreHelper @Inject constructor(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val updateValues = ContentValues().apply {
                     put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    if (timestampEpochMs != null && timestampEpochMs > 0L) {
+                        put(MediaStore.MediaColumns.DATE_MODIFIED, timestampEpochMs / 1000)
+                    }
                 }
                 resolver.update(itemUri, updateValues, null, null)
             }

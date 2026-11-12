@@ -24,6 +24,7 @@ data class JobEditUiState(
     val localTreeUri: String = "",
     val saveToMediaStore: Boolean = true,
     val mediaStoreSubfolder: String = "y2sync",
+    val preserveTimestamp: Boolean = true,
     val wifiDailyMaxCount: String = "1000",
     val allowCellular: Boolean = false,
     val cellularDailyMaxMb: String = "500",
@@ -86,6 +87,7 @@ class JobEditViewModel @Inject constructor(
                         localTreeUri = job.localTreeUri,
                         saveToMediaStore = job.saveToMediaStore,
                         mediaStoreSubfolder = job.mediaStoreSubfolder,
+                        preserveTimestamp = job.preserveTimestamp,
                         wifiDailyMaxCount = job.wifiDailyMaxCount.toString(),
                         allowCellular = job.allowCellular,
                         cellularDailyMaxMb = job.cellularDailyMaxMb.toString(),
@@ -112,6 +114,7 @@ class JobEditViewModel @Inject constructor(
     fun onLocalTreeUriChange(v: String) { _uiState.value = _uiState.value.copy(localTreeUri = v) }
     fun onSaveToMediaStoreChange(v: Boolean) { _uiState.value = _uiState.value.copy(saveToMediaStore = v) }
     fun onMediaStoreSubfolderChange(v: String) { _uiState.value = _uiState.value.copy(mediaStoreSubfolder = v) }
+    fun onPreserveTimestampChange(v: Boolean) { _uiState.value = _uiState.value.copy(preserveTimestamp = v) }
     fun onWifiDailyMaxCountChange(v: String) { _uiState.value = _uiState.value.copy(wifiDailyMaxCount = v) }
     fun onAllowCellularChange(v: Boolean) { _uiState.value = _uiState.value.copy(allowCellular = v) }
     fun onCellularDailyMaxMbChange(v: String) { _uiState.value = _uiState.value.copy(cellularDailyMaxMb = v) }
@@ -203,6 +206,7 @@ class JobEditViewModel @Inject constructor(
                 localTreeUri = state.localTreeUri,
                 saveToMediaStore = state.saveToMediaStore,
                 mediaStoreSubfolder = state.mediaStoreSubfolder.ifBlank { "y2sync" },
+                preserveTimestamp = state.preserveTimestamp,
                 wifiDailyMaxCount = state.wifiDailyMaxCount.toIntOrNull() ?: 0,
                 allowCellular = state.allowCellular,
                 cellularDailyMaxMb = state.cellularDailyMaxMb.toLongOrNull() ?: 0L,
