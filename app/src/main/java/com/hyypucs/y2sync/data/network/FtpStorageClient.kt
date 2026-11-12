@@ -6,6 +6,7 @@ import kotlinx.coroutines.withContext
 import org.apache.commons.net.ftp.FTP
 import org.apache.commons.net.ftp.FTPClient
 import org.apache.commons.net.ftp.FTPReply
+import org.apache.commons.net.ftp.FTPSClient
 import java.io.Closeable
 import java.io.InputStream
 import java.net.URI
@@ -15,17 +16,23 @@ import javax.inject.Singleton
 @Singleton
 class FtpStorageClient @Inject constructor() : RemoteStorageClient {
 
+    private fun isFtps(baseUrl: String): Boolean {
+        return baseUrl.trim().lowercase().startsWith("ftps://")
+    }
+
     private fun extractHost(baseUrl: String): String {
+        val stripped = baseUrl.replace("ftps://", "").replace("ftp://", "")
         return try {
-            val cleaned = if (baseUrl.startsWith("ftp://")) baseUrl else "ftp://$baseUrl"
-            URI(cleaned).host ?: baseUrl.replace("ftp://", "").substringBefore("/").substringBefore(":")
+            val cleaned = if (baseUrl.startsWith("ftp://") || baseUrl.startsWith("ftps://")) baseUrl else "ftp://$baseUrl"
+            URI(cleaned).host ?: stripped.substringBefore("/").substringBefore(":")
         } catch (_: Exception) {
-            baseUrl.replace("ftp://", "").substringBefore("/").substringBefore(":")
+            stripped.substringBefore("/").substringBefore(":")
         }
     }
 
     private fun createConnectedFtpClient(server: WebDavServerEntity, password: String): FTPClient {
-        val ftp = FTPClient()
+        // baseUrl이 ftps://로 시작하면 명시적 TLS(Explicit FTPS)로 접속한다
+        val ftp: FTPClient = if (isFtps(server.baseUrl)) FTPSClient() else FTPClient()
         ftp.connectTimeout = 15000
         val host = extractHost(server.baseUrl)
         val port = if (server.port > 0) server.port else 21
@@ -40,6 +47,12 @@ class FtpStorageClient @Inject constructor() : RemoteStorageClient {
         if (!loginOk) {
             ftp.disconnect()
             throw IllegalStateException("FTP login failed for user ${server.username}")
+        }
+
+        if (ftp is FTPSClient) {
+            // 데이터 채널까지 암호화 (PBSZ 0 + PROT P)
+            ftp.execPBSZ(0)
+            ftp.execPROT("P")
         }
 
         ftp.enterLocalPassiveMode()
