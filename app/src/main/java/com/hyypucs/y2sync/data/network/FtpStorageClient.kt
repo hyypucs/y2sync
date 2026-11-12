@@ -6,8 +6,8 @@ import kotlinx.coroutines.withContext
 import org.apache.commons.net.ftp.FTP
 import org.apache.commons.net.ftp.FTPClient
 import org.apache.commons.net.ftp.FTPReply
+import org.apache.commons.net.ftp.FTPSClient
 import java.io.Closeable
-import java.io.InputStream
 import java.net.URI
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -15,17 +15,23 @@ import javax.inject.Singleton
 @Singleton
 class FtpStorageClient @Inject constructor() : RemoteStorageClient {
 
+    private fun isFtps(baseUrl: String): Boolean {
+        return baseUrl.trim().lowercase().startsWith("ftps://")
+    }
+
     private fun extractHost(baseUrl: String): String {
+        val stripped = baseUrl.replace("ftps://", "").replace("ftp://", "")
         return try {
-            val cleaned = if (baseUrl.startsWith("ftp://")) baseUrl else "ftp://$baseUrl"
-            URI(cleaned).host ?: baseUrl.replace("ftp://", "").substringBefore("/").substringBefore(":")
+            val cleaned = if (baseUrl.startsWith("ftp://") || baseUrl.startsWith("ftps://")) baseUrl else "ftp://$baseUrl"
+            URI(cleaned).host ?: stripped.substringBefore("/").substringBefore(":")
         } catch (_: Exception) {
-            baseUrl.replace("ftp://", "").substringBefore("/").substringBefore(":")
+            stripped.substringBefore("/").substringBefore(":")
         }
     }
 
     private fun createConnectedFtpClient(server: WebDavServerEntity, password: String): FTPClient {
-        val ftp = FTPClient()
+        // baseUrl이 ftps://로 시작하면 명시적 TLS(Explicit FTPS)로 접속한다
+        val ftp: FTPClient = if (isFtps(server.baseUrl)) FTPSClient() else FTPClient()
         ftp.connectTimeout = 15000
         val host = extractHost(server.baseUrl)
         val port = if (server.port > 0) server.port else 21
@@ -40,6 +46,12 @@ class FtpStorageClient @Inject constructor() : RemoteStorageClient {
         if (!loginOk) {
             ftp.disconnect()
             throw IllegalStateException("FTP login failed for user ${server.username}")
+        }
+
+        if (ftp is FTPSClient) {
+            // 데이터 채널까지 암호화 (PBSZ 0 + PROT P)
+            ftp.execPBSZ(0)
+            ftp.execPROT("P")
         }
 
         ftp.enterLocalPassiveMode()
@@ -67,8 +79,11 @@ class FtpStorageClient @Inject constructor() : RemoteStorageClient {
         depth: String
     ): Result<List<WebDavResource>> {
         return withContext(Dispatchers.IO) {
-            val ftp = createConnectedFtpClient(server, password)
+            var ftpRef: FTPClient? = null
             try {
+                // 접속·인증 실패도 예외 전파가 아니라 Result.failure로 돌려야 호출부의 실패 처리와 맞는다
+                val ftp = createConnectedFtpClient(server, password)
+                ftpRef = ftp
                 val targetPath = if (remotePath.startsWith("/")) remotePath else "/$remotePath"
                 val files = ftp.listFiles(targetPath)
                 val list = mutableListOf<WebDavResource>()
@@ -94,7 +109,9 @@ class FtpStorageClient @Inject constructor() : RemoteStorageClient {
             } catch (e: Exception) {
                 Result.failure(e)
             } finally {
-                try { if (ftp.isConnected) { ftp.logout(); ftp.disconnect() } } catch (_: Exception) {}
+                try {
+                    ftpRef?.let { if (it.isConnected) { it.logout(); it.disconnect() } }
+                } catch (_: Exception) {}
             }
         }
     }

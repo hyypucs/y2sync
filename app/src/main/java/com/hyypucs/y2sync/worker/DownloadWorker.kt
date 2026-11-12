@@ -129,64 +129,17 @@ class DownloadWorker @AssistedInject constructor(
         }
 
         val todayStats = repository.getTodayStats(job.id)
-        var currentDownloadedCount = todayStats.downloadCount
-        var currentMobileBytes = todayStats.mobileBytesUsed
+        val context = JobRunContext(
+            downloadedCount = todayStats.downloadCount,
+            mobileBytes = todayStats.mobileBytesUsed
+        )
         val maxMobileBytes = if (job.dailyMaxMobileMb > 0) job.dailyMaxMobileMb * 1024 * 1024 else Long.MAX_VALUE
 
-        val unfinishedTasks = repository.getUnfinishedTasksByJob(job.id)
-        for (task in unfinishedTasks) {
-            if (isStopped || wifiDisconnected) break
+        // 1차: 이전 실행에서 중단된 태스크부터 먼저 처리한다
+        if (downloadPendingTasks(job, server, password, localDir, context, maxMobileBytes)) return
 
-            // 이어받기 태스크에도 신규 다운로드와 동일한 한도·안전 검사를 적용한다 (누락 시 한도 우회)
-            val remainingBytes = (task.totalBytes - task.downloadedBytes).coerceAtLeast(0L)
-            if (!storageSafetyManager.hasSafeStorageMargin(remainingBytes, job.minFreeStorageMb)) {
-                notifyStorageLow(job.title, storageSafetyManager.getAvailableStorageMb(), job.minFreeStorageMb)
-                repository.insertLog(
-                    job.id,
-                    job.title,
-                    "WARNING",
-                    task.fileName,
-                    "기기 잔여 공간(${storageSafetyManager.getAvailableStorageMb()}MB) 부족으로 다운로드 일시 중단"
-                )
-                return
-            }
-            if (job.dailyMaxCount > 0 && currentDownloadedCount >= job.dailyMaxCount) {
-                repository.insertLog(job.id, job.title, "INFO", "", "일일 최대 다운로드 개수(${job.dailyMaxCount}개) 도달")
-                return
-            }
-            // 네트워크 종류는 실행 중 바뀔 수 있어 태스크마다 다시 평가한다
-            val cellularNow = isCurrentCellularConnected()
-            if (cellularNow && (currentMobileBytes + remainingBytes > maxMobileBytes)) {
-                repository.insertLog(job.id, job.title, "WARNING", "", "일일 모바일 데이터 한도 초과로 중단")
-                return
-            }
-
-            val res = WebDavResource(
-                name = task.fileName,
-                path = task.remotePath,
-                isDirectory = false,
-                contentLength = task.totalBytes,
-                lastModified = null
-            )
-            val outcome = downloadFileWithTaskResume(server, password, res, localDir, job, task)
-            if (outcome.success) {
-                currentDownloadedCount++
-                val bytesUsed = if (cellularNow) outcome.transferredBytes else 0L
-                currentMobileBytes += bytesUsed
-                repository.incrementTodayStats(job.id, 1, bytesUsed)
-                val sizeMb = String.format("%.2f", res.contentLength / (1024.0 * 1024.0))
-                repository.insertLog(
-                    job.id,
-                    job.title,
-                    "DOWNLOAD",
-                    res.name,
-                    "이어받기 완료 ($sizeMb MB) [${server.protocol}] -> ${if (job.saveToMediaStore) "구글포토 미디어스토어" else "로컬 폴더"}",
-                    remotePath = res.path
-                )
-            }
-        }
-
-        // 1단계: 원격 디렉토리 트리 선행 탐색 (Full Scan) & 대기 큐(DownloadTask) DB 일괄 등록
+        // 2차: 원격 디렉터리를 스캔하며 디렉터리 단위로 신규 등록된 태스크를 즉시 다운로드한다 (인터리브).
+        // 기존의 "전체 스캔 완료 후 다운로드 시작" 구조에서는 트리가 클수록 첫 파일 도착이 늦어졌다.
         setForeground(createForegroundInfo("원격 파일 목록 스캔 중 [${server.protocol}]: ${job.remotePath}"))
         val queue = ArrayDeque<String>()
         queue.add(job.remotePath)
@@ -207,6 +160,7 @@ class DownloadWorker @AssistedInject constructor(
                 continue
             }
             val resources = listResult.getOrNull().orEmpty()
+            var addedInBatch = 0
 
             for (res in resources) {
                 if (isStopped || wifiDisconnected) break
@@ -215,9 +169,9 @@ class DownloadWorker @AssistedInject constructor(
                     queue.add(res.path)
                 } else {
                     if (!isSupportedMediaFile(res.name)) continue
-                    if (repository.isFileAlreadyDownloaded(res.path)) continue
+                    if (repository.isFileAlreadyDownloaded(job.id, res.path)) continue
 
-                    val existingTask = repository.getTaskByRemotePath(res.path)
+                    val existingTask = repository.getTaskByRemotePath(job.id, res.path)
                     if (existingTask == null) {
                         repository.saveOrUpdateTask(
                             DownloadTaskEntity(
@@ -228,20 +182,52 @@ class DownloadWorker @AssistedInject constructor(
                                 status = "PENDING"
                             )
                         )
-                        scannedFilesCount++
+                        addedInBatch++
                     }
                 }
+            }
+            scannedFilesCount += addedInBatch
+
+            if (addedInBatch > 0 && !isStopped && !wifiDisconnected) {
+                if (downloadPendingTasks(job, server, password, localDir, context, maxMobileBytes)) return
             }
         }
 
         if (scannedFilesCount > 0) {
             repository.insertLog(job.id, job.title, "INFO", "", "원격 하위 디렉토리 스캔 완료: 신규 다운로드 대상 ${scannedFilesCount}건 큐 등록")
         }
+    }
 
-        // 2단계: 등록된 대기 큐(DownloadTask) 순차 다운로드 파이프라인
+    /** 한 번의 워커 실행 안에서 공유되는 잡 단위 진행 상태 (한도 계상용) */
+    private class JobRunContext(
+        var downloadedCount: Int,
+        var mobileBytes: Long
+    ) {
+        /** 이번 실행에서 이미 시도한 태스크 — 실패한 태스크가 스캔 배치마다 재시도되는 것을 막는다 */
+        val attemptedTaskIds = mutableSetOf<Long>()
+    }
+
+    /** MediaStore 모드에서는 임시 파일과 최종 파일이 같은 볼륨에 동시에 존재해 필요 공간이 2배가 된다 */
+    private fun requiredBytesFor(job: DownloadJobEntity, remainingBytes: Long): Long {
+        return if (job.saveToMediaStore) remainingBytes * 2 else remainingBytes
+    }
+
+    /**
+     * 대기 중인 태스크를 순차 다운로드한다.
+     * @return true면 저장공간·한도 등의 이유로 잡 전체를 중단해야 한다.
+     */
+    private suspend fun downloadPendingTasks(
+        job: DownloadJobEntity,
+        server: WebDavServerEntity,
+        pass: String,
+        localDir: DocumentFile?,
+        context: JobRunContext,
+        maxMobileBytes: Long
+    ): Boolean {
         val pendingTasks = repository.getUnfinishedTasksByJob(job.id)
         for (task in pendingTasks) {
             if (isStopped || wifiDisconnected) break
+            if (!context.attemptedTaskIds.add(task.id)) continue
 
             if (job.wifiOnly && !isCurrentWifiConnected()) {
                 wifiDisconnected = true
@@ -249,7 +235,8 @@ class DownloadWorker @AssistedInject constructor(
                 break
             }
 
-            if (!storageSafetyManager.hasSafeStorageMargin(task.totalBytes, job.minFreeStorageMb)) {
+            val remainingBytes = (task.totalBytes - task.downloadedBytes).coerceAtLeast(0L)
+            if (!storageSafetyManager.hasSafeStorageMargin(requiredBytesFor(job, remainingBytes), job.minFreeStorageMb)) {
                 notifyStorageLow(job.title, storageSafetyManager.getAvailableStorageMb(), job.minFreeStorageMb)
                 repository.insertLog(
                     job.id,
@@ -258,18 +245,19 @@ class DownloadWorker @AssistedInject constructor(
                     task.fileName,
                     "기기 잔여 공간(${storageSafetyManager.getAvailableStorageMb()}MB) 부족으로 다운로드 일시 중단"
                 )
-                return
+                return true
             }
 
-            if (job.dailyMaxCount > 0 && currentDownloadedCount >= job.dailyMaxCount) {
+            if (job.dailyMaxCount > 0 && context.downloadedCount >= job.dailyMaxCount) {
                 repository.insertLog(job.id, job.title, "INFO", "", "일일 최대 다운로드 개수(${job.dailyMaxCount}개) 도달")
-                return
+                return true
             }
 
+            // 네트워크 종류는 실행 중 바뀔 수 있어 태스크마다 다시 평가한다
             val cellularNow = isCurrentCellularConnected()
-            if (cellularNow && (currentMobileBytes + task.totalBytes > maxMobileBytes)) {
+            if (cellularNow && (context.mobileBytes + remainingBytes > maxMobileBytes)) {
                 repository.insertLog(job.id, job.title, "WARNING", "", "일일 모바일 데이터 한도 초과로 중단")
-                return
+                return true
             }
 
             val res = WebDavResource(
@@ -280,23 +268,32 @@ class DownloadWorker @AssistedInject constructor(
                 lastModified = null
             )
 
-            val outcome = downloadFileWithTaskResume(server, password, res, localDir, job, task)
+            val outcome = downloadFileWithTaskResume(server, pass, res, localDir, job, task)
+
+            // 모바일 사용량은 성공/실패와 무관하게 실제로 전송된 바이트만큼 계상한다
+            val bytesUsed = if (cellularNow) outcome.transferredBytes else 0L
+            if (bytesUsed > 0L) {
+                context.mobileBytes += bytesUsed
+            }
+            if (outcome.success || bytesUsed > 0L) {
+                repository.incrementTodayStats(job.id, if (outcome.success) 1 else 0, bytesUsed)
+            }
+
             if (outcome.success) {
-                currentDownloadedCount++
-                val bytesUsed = if (cellularNow) outcome.transferredBytes else 0L
-                currentMobileBytes += bytesUsed
-                repository.incrementTodayStats(job.id, 1, bytesUsed)
+                context.downloadedCount++
                 val sizeMb = String.format("%.2f", task.totalBytes / (1024.0 * 1024.0))
+                val verb = if (task.downloadedBytes > 0L) "이어받기 완료" else "다운로드 완료"
                 repository.insertLog(
                     job.id,
                     job.title,
                     "DOWNLOAD",
                     task.fileName,
-                    "다운로드 완료 ($sizeMb MB) [${server.protocol}] -> ${if (job.saveToMediaStore) "구글포토 미디어스토어" else "로컬 폴더"}",
+                    "$verb ($sizeMb MB) [${server.protocol}] -> ${if (job.saveToMediaStore) "구글포토 미디어스토어" else "로컬 폴더"}",
                     remotePath = task.remotePath
                 )
             }
         }
+        return false
     }
 
     private data class DownloadOutcome(

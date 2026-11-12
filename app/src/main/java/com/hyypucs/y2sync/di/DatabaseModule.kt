@@ -9,6 +9,7 @@ import com.hyypucs.y2sync.data.dao.DownloadedFileDao
 import com.hyypucs.y2sync.data.dao.SyncLogDao
 import com.hyypucs.y2sync.data.dao.WebDavServerDao
 import com.hyypucs.y2sync.data.database.AppDatabase
+import com.hyypucs.y2sync.data.database.MIGRATION_3_4
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -27,7 +28,7 @@ object DatabaseModule {
             context,
             AppDatabase::class.java,
             "y2sync_database"
-        ).build()
+        ).addMigrations(MIGRATION_3_4).build()
     }
 
     @Provides

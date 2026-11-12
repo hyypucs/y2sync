@@ -18,7 +18,7 @@ import androidx.room.PrimaryKey
     ],
     indices = [
         Index(value = ["job_id"]),
-        Index(value = ["remote_path"], unique = true),
+        Index(value = ["job_id", "remote_path"], unique = true),
         Index(value = ["status"])
     ]
 )

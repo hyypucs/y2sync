@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    사용자가 직접 등록한 개인 서버(NAS 등)로만 접속하는 동기화 도구라
+    평문 HTTP/FTP 접속을 허용한다. (Android 9+ 기본 정책은 평문 차단이라
+    http:// WebDAV나 FTP 서버 등록 자체가 동작하지 않았다.)
+    자격증명은 사용자가 등록한 서버로만 전송되며, 암호화가 필요하면
+    HTTPS WebDAV·SFTP·FTPS(ftps://)를 선택할 수 있다.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
