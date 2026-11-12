@@ -7,6 +7,7 @@ import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.hyypucs.y2sync.data.mediastore.MediaStoreHelper
+import com.hyypucs.y2sync.data.model.DownloadedFileEntity
 import com.hyypucs.y2sync.data.repository.SyncRepository
 import com.hyypucs.y2sync.data.storage.StorageSafetyManager
 import dagger.assisted.Assisted
@@ -30,11 +31,10 @@ class CleanupWorker @AssistedInject constructor(
         val expiredFiles = repository.getExpiredFiles(currentTime, limit = 100)
         for (file in expiredFiles) {
             if (isStopped) break
-            deleteSingleFile(file.localFileUri, file.isMediaStore, file.id)
+            deleteSingleFile(file, isEmergency = false)
         }
 
         // 2. [비상 안전장치] 만약 기기 여유 공간이 1GB 미만으로 극도로 부족할 경우
-        // 아직 만료시간이 되지 않은 미디어라도 오래된 순으로 긴급 정리하여 기기 다운 방지
         val freeSpaceMb = storageSafetyManager.getAvailableStorageMb()
         if (freeSpaceMb < StorageSafetyManager.DEFAULT_MIN_FREE_SPACE_MB) {
             val emergencyFiles = repository.getExpiredFiles(currentTime + (365L * 24 * 3600 * 1000), limit = 20)
@@ -43,17 +43,17 @@ class CleanupWorker @AssistedInject constructor(
                 if (storageSafetyManager.getAvailableStorageMb() >= StorageSafetyManager.DEFAULT_MIN_FREE_SPACE_MB) {
                     break
                 }
-                deleteSingleFile(file.localFileUri, file.isMediaStore, file.id)
+                deleteSingleFile(file, isEmergency = true)
             }
         }
 
         Result.success()
     }
 
-    private suspend fun deleteSingleFile(uriString: String, isMediaStore: Boolean, fileId: Long) {
+    private suspend fun deleteSingleFile(file: DownloadedFileEntity, isEmergency: Boolean) {
         try {
-            val uri = Uri.parse(uriString)
-            if (isMediaStore) {
+            val uri = Uri.parse(file.localFileUri)
+            if (file.isMediaStore) {
                 mediaStoreHelper.deleteMediaUri(uri)
             } else {
                 val docFile = DocumentFile.fromSingleUri(appContext, uri)
@@ -61,9 +61,16 @@ class CleanupWorker @AssistedInject constructor(
                     docFile.delete()
                 }
             }
-            repository.markFileAsDeleted(fileId)
+            repository.markFileAsDeleted(file.id)
+            val logType = if (isEmergency) "EMERGENCY_CLEANUP" else "DELETE"
+            val message = if (isEmergency) {
+                "기기 저장공간 부족으로 비상 조기 삭제 완료"
+            } else {
+                "보관 만료 시간 도달로 로컬 파일 자동 삭제 완료 (구글포토 클라우드 보존)"
+            }
+            repository.insertLog(file.jobId, "자동 삭제 엔진", logType, file.fileName, message)
         } catch (_: Exception) {
-            repository.markFileAsDeleted(fileId)
+            repository.markFileAsDeleted(file.id)
         }
     }
 }

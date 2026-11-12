@@ -6,4 +6,5 @@ sealed class Screen(val route: String) {
     object JobEdit : Screen("job_edit/{jobId}") {
         fun createRoute(jobId: Long) = "job_edit/$jobId"
     }
+    object LogList : Screen("log_list")
 }

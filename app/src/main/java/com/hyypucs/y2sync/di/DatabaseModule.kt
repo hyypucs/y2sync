@@ -5,6 +5,7 @@ import androidx.room.Room
 import com.hyypucs.y2sync.data.dao.DailyJobStatsDao
 import com.hyypucs.y2sync.data.dao.DownloadJobDao
 import com.hyypucs.y2sync.data.dao.DownloadedFileDao
+import com.hyypucs.y2sync.data.dao.SyncLogDao
 import com.hyypucs.y2sync.data.dao.WebDavServerDao
 import com.hyypucs.y2sync.data.database.AppDatabase
 import dagger.Module
@@ -39,4 +40,7 @@ object DatabaseModule {
 
     @Provides
     fun provideDailyJobStatsDao(db: AppDatabase): DailyJobStatsDao = db.dailyJobStatsDao()
+
+    @Provides
+    fun provideSyncLogDao(db: AppDatabase): SyncLogDao = db.syncLogDao()
 }

@@ -86,6 +86,7 @@ class DownloadWorker @AssistedInject constructor(
         if (!job.saveToMediaStore) {
             localDir = DocumentFile.fromTreeUri(appContext, Uri.parse(job.localTreeUri))
             if (localDir == null || !localDir.canWrite()) {
+                repository.insertLog(job.id, job.title, "ERROR", "", "로컬 저장소 접근 권한 오류")
                 return
             }
         }
@@ -122,16 +123,25 @@ class DownloadWorker @AssistedInject constructor(
                     // [안전장치 1] 기기 저장공간 안전 마진 검증 (저장소 부족 시 다운로드 즉시 중단)
                     if (!storageSafetyManager.hasSafeStorageMargin(res.contentLength, job.minFreeStorageMb)) {
                         notifyStorageLow(job.title, storageSafetyManager.getAvailableStorageMb(), job.minFreeStorageMb)
+                        repository.insertLog(
+                            job.id,
+                            job.title,
+                            "WARNING",
+                            res.name,
+                            "기기 잔여 공간(${storageSafetyManager.getAvailableStorageMb()}MB) 부족으로 다운로드 일시 중단"
+                        )
                         return
                     }
 
                     // [안전장치 2] 일일 최대 다운로드 개수 초과 방지
                     if (job.dailyMaxCount > 0 && currentDownloadedCount >= job.dailyMaxCount) {
+                        repository.insertLog(job.id, job.title, "INFO", "", "일일 최대 다운로드 개수(${job.dailyMaxCount}개) 도달")
                         return
                     }
 
                     // [안전장치 3] 모바일 데이터 사용량 초과 방지
                     if (isCellular && (currentMobileBytes + res.contentLength > maxMobileBytes)) {
+                        repository.insertLog(job.id, job.title, "WARNING", "", "일일 모바일 데이터 한도 초과로 중단")
                         return
                     }
 
@@ -146,6 +156,16 @@ class DownloadWorker @AssistedInject constructor(
                         val bytesUsed = if (isCellular) res.contentLength else 0L
                         currentMobileBytes += bytesUsed
                         repository.incrementTodayStats(job.id, 1, bytesUsed)
+                        val sizeMb = String.format("%.2f", res.contentLength / (1024.0 * 1024.0))
+                        repository.insertLog(
+                            job.id,
+                            job.title,
+                            "DOWNLOAD",
+                            res.name,
+                            "다운로드 완료 ($sizeMb MB) -> ${if (job.saveToMediaStore) "구글포토 미디어스토어" else "로컬 폴더"}"
+                        )
+                    } else {
+                        repository.insertLog(job.id, job.title, "ERROR", res.name, "다운로드 실패")
                     }
                 }
             }

@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -42,7 +43,8 @@ import com.hyypucs.y2sync.worker.WorkScheduler
 fun JobListScreen(
     viewModel: JobListViewModel,
     onNavigateToAddJob: () -> Unit,
-    onNavigateToEditJob: (Long) -> Unit
+    onNavigateToEditJob: (Long) -> Unit,
+    onNavigateToLogs: () -> Unit
 ) {
     val context = LocalContext.current
     val jobs by viewModel.jobs.collectAsState()
@@ -53,6 +55,9 @@ fun JobListScreen(
             CenterAlignedTopAppBar(
                 title = { Text("y2sync 다운로드 잡") },
                 actions = {
+                    IconButton(onClick = onNavigateToLogs) {
+                        Icon(Icons.Default.History, contentDescription = "동기화 이력 로그")
+                    }
                     IconButton(onClick = { WorkScheduler.triggerImmediateDownload(context) }) {
                         Icon(Icons.Default.Refresh, contentDescription = "지금 동기화")
                     }
@@ -70,7 +75,6 @@ fun JobListScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // 오늘 다운로드 요약 통계 배너
             val totalCount = todayStats?.total_count ?: 0
             val totalMb = (todayStats?.total_bytes ?: 0L) / (1024 * 1024)
 
@@ -85,7 +89,7 @@ fun JobListScreen(
                         .fillMaxWidth()
                         .padding(16.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertiling
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
                         Text("오늘 다운로드 완료", style = MaterialTheme.typography.labelMedium)
@@ -146,7 +150,11 @@ fun JobItemCard(
             Spacer(modifier = Modifier.height(8.dp))
             Text("원격 경로: ${job.remotePath}", style = MaterialTheme.typography.bodySmall)
             Text(
-                "조건: ${if (job.wifiOnly) "Wi-Fi 전용" else "모바일 데이터 허용"} | 자동삭제: ${if (job.autoDeleteHours > 0) "${job.autoDeleteHours}시간 후" else "영구보관"}",
+                "저장소: ${if (job.saveToMediaStore) "구글포토(Pictures/${job.mediaStoreSubfolder})" else "SAF 로컬 폴더"}",
+                style = MaterialTheme.typography.bodySmall
+            )
+            Text(
+                "조건: ${if (job.wifiOnly) "Wi-Fi 전용" else "모바일 데이터 허용"} | 잔여용량보장: ${job.minFreeStorageMb}MB | 자동삭제: ${if (job.autoDeleteHours > 0) "${job.autoDeleteHours}시간 후" else "영구보관"}",
                 style = MaterialTheme.typography.bodySmall
             )
             Row(

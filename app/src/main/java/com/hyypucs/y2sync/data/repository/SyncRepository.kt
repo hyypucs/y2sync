@@ -3,11 +3,13 @@ package com.hyypucs.y2sync.data.repository
 import com.hyypucs.y2sync.data.dao.DailyJobStatsDao
 import com.hyypucs.y2sync.data.dao.DownloadJobDao
 import com.hyypucs.y2sync.data.dao.DownloadedFileDao
+import com.hyypucs.y2sync.data.dao.SyncLogDao
 import com.hyypucs.y2sync.data.dao.TodayTotalStats
 import com.hyypucs.y2sync.data.dao.WebDavServerDao
 import com.hyypucs.y2sync.data.model.DailyJobStatsEntity
 import com.hyypucs.y2sync.data.model.DownloadJobEntity
 import com.hyypucs.y2sync.data.model.DownloadedFileEntity
+import com.hyypucs.y2sync.data.model.SyncLogEntity
 import com.hyypucs.y2sync.data.model.WebDavServerEntity
 import com.hyypucs.y2sync.data.security.SecurityStorage
 import kotlinx.coroutines.flow.Flow
@@ -23,6 +25,7 @@ class SyncRepository @Inject constructor(
     private val jobDao: DownloadJobDao,
     private val fileDao: DownloadedFileDao,
     private val statsDao: DailyJobStatsDao,
+    private val syncLogDao: SyncLogDao,
     private val securityStorage: SecurityStorage
 ) {
     // Servers
@@ -114,4 +117,35 @@ class SyncRepository @Inject constructor(
             statsDao.incrementStats(jobId, date, count, bytes)
         }
     }
+
+    // Sync Logs
+    fun getRecentLogsFlow(limit: Int = 200): Flow<List<SyncLogEntity>> =
+        syncLogDao.getRecentLogsFlow(limit)
+
+    fun getLogsByTypeFlow(logType: String, limit: Int = 200): Flow<List<SyncLogEntity>> =
+        syncLogDao.getLogsByTypeFlow(logType, limit)
+
+    fun getTotalLogCountFlow(): Flow<Int> = syncLogDao.getTotalLogCountFlow()
+
+    suspend fun insertLog(
+        jobId: Long,
+        jobTitle: String,
+        logType: String,
+        fileName: String,
+        message: String
+    ): Long {
+        return syncLogDao.insertLog(
+            SyncLogEntity(
+                jobId = jobId,
+                jobTitle = jobTitle,
+                logType = logType,
+                fileName = fileName,
+                message = message
+            )
+        )
+    }
+
+    suspend fun clearAllLogs() = syncLogDao.clearAllLogs()
+
+    suspend fun deleteOldestLogs(count: Int) = syncLogDao.deleteOldestLogs(count)
 }

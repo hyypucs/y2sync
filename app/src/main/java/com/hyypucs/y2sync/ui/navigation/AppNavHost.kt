@@ -11,6 +11,8 @@ import com.hyypucs.y2sync.ui.jobedit.JobEditScreen
 import com.hyypucs.y2sync.ui.jobedit.JobEditViewModel
 import com.hyypucs.y2sync.ui.joblist.JobListScreen
 import com.hyypucs.y2sync.ui.joblist.JobListViewModel
+import com.hyypucs.y2sync.ui.log.LogScreen
+import com.hyypucs.y2sync.ui.log.LogViewModel
 
 @Composable
 fun AppNavHost(navController: NavHostController) {
@@ -23,7 +25,8 @@ fun AppNavHost(navController: NavHostController) {
             JobListScreen(
                 viewModel = viewModel,
                 onNavigateToAddJob = { navController.navigate(Screen.JobAdd.route) },
-                onNavigateToEditJob = { jobId -> navController.navigate(Screen.JobEdit.createRoute(jobId)) }
+                onNavigateToEditJob = { jobId -> navController.navigate(Screen.JobEdit.createRoute(jobId)) },
+                onNavigateToLogs = { navController.navigate(Screen.LogList.route) }
             )
         }
 
@@ -41,6 +44,14 @@ fun AppNavHost(navController: NavHostController) {
         ) {
             val viewModel: JobEditViewModel = hiltViewModel()
             JobEditScreen(
+                viewModel = viewModel,
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(Screen.LogList.route) {
+            val viewModel: LogViewModel = hiltViewModel()
+            LogScreen(
                 viewModel = viewModel,
                 onNavigateBack = { navController.popBackStack() }
             )
