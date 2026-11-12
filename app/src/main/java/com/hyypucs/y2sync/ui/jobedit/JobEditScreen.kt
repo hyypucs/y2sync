@@ -1,0 +1,205 @@
+package com.hyypucs.y2sync.ui.jobedit
+
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Button
+import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun JobEditScreen(
+    viewModel: JobEditViewModel,
+    onNavigateBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val state by viewModel.uiState.collectAsState()
+
+    LaunchedEffect(state.isSaved) {
+        if (state.isSaved) {
+            onNavigateBack()
+        }
+    }
+
+    // SAF 디렉토리 피커 런처 (지속 권한 유지)
+    val directoryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri: Uri? ->
+        uri?.let {
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            context.contentResolver.takePersistableUriPermission(it, flags)
+            viewModel.onLocalTreeUriChange(it.toString())
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            CenterAlignedTopAppBar(
+                title = { Text("다운로드 잡 설정") },
+                navigationIcon = {
+                    IconButton(onClick = onNavigateBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "뒤로가기")
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("기본 정보", style = MaterialTheme.typography.titleMedium)
+            OutlinedTextField(
+                value = state.title,
+                onValueChange = { viewModel.onTitleChange(it) },
+                label = { Text("잡 이름 (예: 블랙박스 영상 수집)") },
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+            Text("WebDAV 서버 접속 정보", style = MaterialTheme.typography.titleMedium)
+            OutlinedTextField(
+                value = state.serverBaseUrl,
+                onValueChange = { viewModel.onServerBaseUrlChange(it) },
+                label = { Text("서버 URL (예: https://dav.example.com)") },
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = state.serverUsername,
+                onValueChange = { viewModel.onServerUsernameChange(it) },
+                label = { Text("아이디 / 사용자명") },
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = state.serverPassword,
+                onValueChange = { viewModel.onServerPasswordChange(it) },
+                label = { Text("비밀번호") },
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Button(
+                    onClick = { viewModel.testConnection() },
+                    enabled = !state.isTestingConnection
+                ) {
+                    Text(if (state.isTestingConnection) "연결 확인 중..." else "서버 연결 테스트")
+                }
+                state.connectionTestResult?.let {
+                    Text(
+                        text = it,
+                        modifier = Modifier.padding(start = 12.dp),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            Text("경로 및 저장소 설정", style = MaterialTheme.typography.titleMedium)
+            OutlinedTextField(
+                value = state.remotePath,
+                onValueChange = { viewModel.onRemotePathChange(it) },
+                label = { Text("원격 대상 디렉토리 (예: /dashcam/videos)") },
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            OutlinedButton(
+                onClick = { directoryLauncher.launch(null) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (state.localTreeUri.isBlank()) "로컬 다운로드 저장 폴더 선택 (SAF)" else "폴더 선택 완료")
+            }
+            if (state.localTreeUri.isNotBlank()) {
+                Text(
+                    text = "URI: ${state.localTreeUri}",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            Text("제약조건 및 자동 삭제 정책", style = MaterialTheme.typography.titleMedium)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Wi-Fi 환경에서만 다운로드")
+                Switch(
+                    checked = state.wifiOnly,
+                    onCheckedChange = { viewModel.onWifiOnlyChange(it) }
+                )
+            }
+
+            OutlinedTextField(
+                value = state.dailyMaxCount,
+                onValueChange = { viewModel.onDailyMaxCountChange(it) },
+                label = { Text("일일 최대 다운로드 개수 (0: 무제한)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            OutlinedTextField(
+                value = state.dailyMaxMobileMb,
+                onValueChange = { viewModel.onDailyMaxMobileMbChange(it) },
+                label = { Text("일일 모바일 데이터 한도 (MB, 0: 무제한)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            OutlinedTextField(
+                value = state.autoDeleteHours,
+                onValueChange = { viewModel.onAutoDeleteHoursChange(it) },
+                label = { Text("다운로드 후 자동 삭제 대기 시간 (시간 단위, 0: 삭제 안함)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+            Button(
+                onClick = { viewModel.saveJob() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+            ) {
+                Text("잡 저장하기")
+            }
+        }
+    }
+}

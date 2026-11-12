@@ -1,0 +1,42 @@
+package com.hyypucs.y2sync.di
+
+import android.content.Context
+import androidx.room.Room
+import com.hyypucs.y2sync.data.dao.DailyJobStatsDao
+import com.hyypucs.y2sync.data.dao.DownloadJobDao
+import com.hyypucs.y2sync.data.dao.DownloadedFileDao
+import com.hyypucs.y2sync.data.dao.WebDavServerDao
+import com.hyypucs.y2sync.data.database.AppDatabase
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import javax.inject.Singleton
+
+@Module
+@InstallIn(SingletonComponent::class)
+object DatabaseModule {
+
+    @Provides
+    @Singleton
+    fun provideDatabase(@ApplicationContext context: Context): AppDatabase {
+        return Room.databaseBuilder(
+            context,
+            AppDatabase::class.java,
+            "y2sync_database"
+        ).fallbackToDestructiveMigration().build()
+    }
+
+    @Provides
+    fun provideWebDavServerDao(db: AppDatabase): WebDavServerDao = db.webDavServerDao()
+
+    @Provides
+    fun provideDownloadJobDao(db: AppDatabase): DownloadJobDao = db.downloadJobDao()
+
+    @Provides
+    fun provideDownloadedFileDao(db: AppDatabase): DownloadedFileDao = db.downloadedFileDao()
+
+    @Provides
+    fun provideDailyJobStatsDao(db: AppDatabase): DailyJobStatsDao = db.dailyJobStatsDao()
+}

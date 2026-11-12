@@ -1,0 +1,44 @@
+package com.hyypucs.y2sync.data.model
+
+import androidx.room.ColumnInfo
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.PrimaryKey
+
+@Entity(
+    tableName = "download_jobs",
+    foreignKeys = [
+        ForeignKey(
+            entity = WebDavServerEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["server_id"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index(value = ["server_id"])]
+)
+data class DownloadJobEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0,
+    @ColumnInfo(name = "server_id")
+    val serverId: Long,
+    @ColumnInfo(name = "title")
+    val title: String,
+    @ColumnInfo(name = "remote_path")
+    val remotePath: String,
+    @ColumnInfo(name = "local_tree_uri")
+    val localTreeUri: String,
+    @ColumnInfo(name = "wifi_only")
+    val wifiOnly: Boolean = true,
+    @ColumnInfo(name = "daily_max_count")
+    val dailyMaxCount: Int = 0, // 0 = 무제한
+    @ColumnInfo(name = "daily_max_mobile_mb")
+    val dailyMaxMobileMb: Long = 0, // 0 = 무제한
+    @ColumnInfo(name = "auto_delete_hours")
+    val autoDeleteHours: Int = 0, // 0 = 삭제 안함
+    @ColumnInfo(name = "is_active")
+    val isActive: Boolean = true,
+    @ColumnInfo(name = "created_at")
+    val createdAt: Long = System.currentTimeMillis()
+)

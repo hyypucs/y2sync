@@ -1,0 +1,219 @@
+package com.hyypucs.y2sync.worker
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.documentfile.provider.DocumentFile
+import androidx.hilt.work.HiltWorker
+import androidx.work.CoroutineWorker
+import androidx.work.ForegroundInfo
+import androidx.work.WorkerParameters
+import com.hyypucs.y2sync.data.model.DownloadJobEntity
+import com.hyypucs.y2sync.data.model.DownloadedFileEntity
+import com.hyypucs.y2sync.data.network.WebDavClient
+import com.hyypucs.y2sync.data.network.WebDavResource
+import com.hyypucs.y2sync.data.repository.SyncRepository
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedInject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.OutputStream
+import java.util.ArrayDeque
+
+@HiltWorker
+class DownloadWorker @AssistedInject constructor(
+    @Assisted private val appContext: Context,
+    @Assisted workerParams: WorkerParameters,
+    private val repository: SyncRepository,
+    private val webDavClient: WebDavClient
+) : CoroutineWorker(appContext, workerParams) {
+
+    companion object {
+        const val CHANNEL_ID = "y2sync_download_channel"
+        const val NOTIFICATION_ID = 1001
+
+        private val SUPPORTED_EXTENSIONS = setOf(
+            "jpg", "jpeg", "png", "gif", "webp", "heic",
+            "mp4", "mkv", "mov", "avi", "webm"
+        )
+    }
+
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        val activeJobs = repository.getActiveJobs()
+        if (activeJobs.isEmpty()) {
+            return@withContext Result.success()
+        }
+
+        createNotificationChannel()
+        setForeground(createForegroundInfo("미디어 동기화 준비 중..."))
+
+        val connectivityManager =
+            appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val activeNetwork = connectivityManager.activeNetwork
+        val networkCaps = connectivityManager.getNetworkCapabilities(activeNetwork)
+        val isWifi = networkCaps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        val isCellular = networkCaps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+
+        for (job in activeJobs) {
+            if (isStopped) break
+
+            if (job.wifiOnly && !isWifi) {
+                continue
+            }
+
+            processJob(job, isCellular)
+        }
+
+        Result.success()
+    }
+
+    private suspend fun processJob(job: DownloadJobEntity, isCellular: Boolean) {
+        val server = repository.getServerById(job.serverId) ?: return
+        val password = repository.getServerPassword(job.serverId) ?: return
+
+        val localDir = DocumentFile.fromTreeUri(appContext, Uri.parse(job.localTreeUri))
+        if (localDir == null || !localDir.canWrite()) {
+            return
+        }
+
+        val todayStats = repository.getTodayStats(job.id)
+        var currentDownloadedCount = todayStats.downloadCount
+        var currentMobileBytes = todayStats.mobileBytesUsed
+        val maxMobileBytes = if (job.dailyMaxMobileMb > 0) job.dailyMaxMobileMb * 1024 * 1024 else Long.MAX_VALUE
+
+        val queue = ArrayDeque<String>()
+        queue.add(job.remotePath)
+
+        while (queue.isNotEmpty() && !isStopped) {
+            val currentPath = queue.poll() ?: break
+            val listResult = webDavClient.listResources(
+                baseUrl = server.baseUrl,
+                remotePath = currentPath,
+                username = server.username,
+                password = password
+            )
+
+            if (listResult.isFailure) continue
+            val resources = listResult.getOrNull().orEmpty()
+
+            for (res in resources) {
+                if (isStopped) break
+
+                if (res.isDirectory) {
+                    queue.add(res.path)
+                } else {
+                    if (!isSupportedMediaFile(res.name)) continue
+                    if (repository.isFileAlreadyDownloaded(res.path)) continue
+
+                    if (job.dailyMaxCount > 0 && currentDownloadedCount >= job.dailyMaxCount) {
+                        return
+                    }
+
+                    if (isCellular && (currentMobileBytes + res.contentLength > maxMobileBytes)) {
+                        return
+                    }
+
+                    val success = downloadSingleFile(server.baseUrl, server.username, password, res, localDir, job)
+                    if (success) {
+                        currentDownloadedCount++
+                        val bytesUsed = if (isCellular) res.contentLength else 0L
+                        currentMobileBytes += bytesUsed
+                        repository.incrementTodayStats(job.id, 1, bytesUsed)
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun downloadSingleFile(
+        baseUrl: String,
+        user: String,
+        pass: String,
+        res: WebDavResource,
+        localDir: DocumentFile,
+        job: DownloadJobEntity
+    ): Boolean {
+        return try {
+            setForeground(createForegroundInfo("다운로드 중: ${res.name}"))
+            val tempName = "${res.name}.tmp_${System.currentTimeMillis()}"
+            val tempFile = localDir.createFile("application/octet-stream", tempName) ?: return false
+
+            val (response, inputStream) = webDavClient.openDownloadStream(baseUrl, res.path, user, pass)
+            response.use {
+                inputStream.use { input ->
+                    val outputStream: OutputStream? = appContext.contentResolver.openOutputStream(tempFile.uri)
+                    if (outputStream == null) {
+                        tempFile.delete()
+                        return false
+                    }
+                    outputStream.use { output ->
+                        input.copyTo(output)
+                    }
+                }
+            }
+
+            tempFile.renameTo(res.name)
+
+            val expireAt = if (job.autoDeleteHours > 0) {
+                System.currentTimeMillis() + (job.autoDeleteHours.toLong() * 3600 * 1000)
+            } else {
+                0L
+            }
+
+            repository.insertDownloadedFile(
+                DownloadedFileEntity(
+                    jobId = job.id,
+                    remotePath = res.path,
+                    localFileUri = tempFile.uri.toString(),
+                    fileName = res.name,
+                    fileSize = res.contentLength,
+                    downloadedAt = System.currentTimeMillis(),
+                    expireAt = expireAt,
+                    isDeleted = false
+                )
+            )
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun isSupportedMediaFile(fileName: String): Boolean {
+        val ext = fileName.substringAfterLast('.', "").lowercase()
+        return SUPPORTED_EXTENSIONS.contains(ext)
+    }
+
+    private fun createForegroundInfo(content: String): ForegroundInfo {
+        val notification: Notification = NotificationCompat.Builder(appContext, CHANNEL_ID)
+            .setContentTitle("y2sync 미디어 다운로더")
+            .setContentText(content)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setOngoing(true)
+            .build()
+
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            ForegroundInfo(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "WebDAV Download Service",
+                NotificationManager.IMPORTANCE_LOW
+            )
+            val manager = appContext.getSystemService(NotificationManager::class.java)
+            manager?.createNotificationChannel(channel)
+        }
+    }
+}

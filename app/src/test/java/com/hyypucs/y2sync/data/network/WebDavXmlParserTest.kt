@@ -1,0 +1,57 @@
+package com.hyypucs.y2sync.data.network
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class WebDavXmlParserTest {
+
+    @Test
+    fun parsePropFindResponse_parsesFilesAndFoldersCorrectly() {
+        val sampleXml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <D:multistatus xmlns:D="DAV:">
+                <D:response>
+                    <D:href>/remote.php/webdav/media/</D:href>
+                    <D:propstat>
+                        <D:prop>
+                            <D:resourcetype><D:collection/></D:resourcetype>
+                        </D:prop>
+                        <D:status>HTTP/1.1 200 OK</D:status>
+                    </D:propstat>
+                </D:response>
+                <D:response>
+                    <D:href>/remote.php/webdav/media/subfolder/</D:href>
+                    <D:propstat>
+                        <D:prop>
+                            <D:resourcetype><D:collection/></D:resourcetype>
+                        </D:prop>
+                        <D:status>HTTP/1.1 200 OK</D:status>
+                    </D:propstat>
+                </D:response>
+                <D:response>
+                    <D:href>/remote.php/webdav/media/sample_video.mp4</D:href>
+                    <D:propstat>
+                        <D:prop>
+                            <D:resourcetype/>
+                            <D:getcontentlength>10485760</D:getcontentlength>
+                        </D:prop>
+                        <D:status>HTTP/1.1 200 OK</D:status>
+                    </D:propstat>
+                </D:response>
+            </D:multistatus>
+        """.trimIndent()
+
+        val list = WebDavXmlParser.parsePropFindResponse(sampleXml, "/remote.php/webdav/media/")
+
+        assertEquals(2, list.size)
+
+        val folder = list.find { it.name == "subfolder" }
+        val file = list.find { it.name == "sample_video.mp4" }
+
+        assertTrue(folder != null && folder.isDirectory)
+        assertTrue(file != null && !file.isDirectory)
+        assertEquals(10485760L, file?.contentLength)
+    }
+}

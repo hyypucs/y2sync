@@ -1,0 +1,117 @@
+package com.hyypucs.y2sync.data.repository
+
+import com.hyypucs.y2sync.data.dao.DailyJobStatsDao
+import com.hyypucs.y2sync.data.dao.DownloadJobDao
+import com.hyypucs.y2sync.data.dao.DownloadedFileDao
+import com.hyypucs.y2sync.data.dao.TodayTotalStats
+import com.hyypucs.y2sync.data.dao.WebDavServerDao
+import com.hyypucs.y2sync.data.model.DailyJobStatsEntity
+import com.hyypucs.y2sync.data.model.DownloadJobEntity
+import com.hyypucs.y2sync.data.model.DownloadedFileEntity
+import com.hyypucs.y2sync.data.model.WebDavServerEntity
+import com.hyypucs.y2sync.data.security.SecurityStorage
+import kotlinx.coroutines.flow.Flow
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class SyncRepository @Inject constructor(
+    private val serverDao: WebDavServerDao,
+    private val jobDao: DownloadJobDao,
+    private val fileDao: DownloadedFileDao,
+    private val statsDao: DailyJobStatsDao,
+    private val securityStorage: SecurityStorage
+) {
+    // Servers
+    fun getAllServersFlow(): Flow<List<WebDavServerEntity>> = serverDao.getAllServersFlow()
+
+    suspend fun getServerById(id: Long): WebDavServerEntity? = serverDao.getServerById(id)
+
+    suspend fun saveServer(server: WebDavServerEntity, password: String): Long {
+        val serverId = serverDao.insertServer(server)
+        securityStorage.saveServerPassword(serverId, password)
+        return serverId
+    }
+
+    suspend fun deleteServer(server: WebDavServerEntity) {
+        securityStorage.removeServerPassword(server.id)
+        serverDao.deleteServer(server)
+    }
+
+    fun getServerPassword(serverId: Long): String? = securityStorage.getServerPassword(serverId)
+
+    // Jobs
+    fun getAllJobsFlow(): Flow<List<DownloadJobEntity>> = jobDao.getAllJobsFlow()
+
+    suspend fun getActiveJobs(): List<DownloadJobEntity> = jobDao.getActiveJobs()
+
+    suspend fun getJobById(id: Long): DownloadJobEntity? = jobDao.getJobById(id)
+
+    fun getJobByIdFlow(id: Long): Flow<DownloadJobEntity?> = jobDao.getJobByIdFlow(id)
+
+    suspend fun saveJob(job: DownloadJobEntity): Long = jobDao.insertJob(job)
+
+    suspend fun updateJob(job: DownloadJobEntity) = jobDao.updateJob(job)
+
+    suspend fun updateJobActiveStatus(id: Long, isActive: Boolean) =
+        jobDao.updateJobActiveStatus(id, isActive)
+
+    suspend fun deleteJob(job: DownloadJobEntity) = jobDao.deleteJob(job)
+
+    // Files
+    fun getFilesByJobFlow(jobId: Long): Flow<List<DownloadedFileEntity>> =
+        fileDao.getFilesByJobFlow(jobId)
+
+    suspend fun isFileAlreadyDownloaded(remotePath: String): Boolean =
+        fileDao.isFileAlreadyDownloaded(remotePath)
+
+    suspend fun insertDownloadedFile(file: DownloadedFileEntity): Long =
+        fileDao.insertFile(file)
+
+    suspend fun getExpiredFiles(currentTime: Long, limit: Int = 100): List<DownloadedFileEntity> =
+        fileDao.getExpiredFiles(currentTime, limit)
+
+    fun getPendingDeletionCountFlow(jobId: Long, currentTime: Long): Flow<Int> =
+        fileDao.getPendingDeletionCountFlow(jobId, currentTime)
+
+    suspend fun markFileAsDeleted(id: Long) = fileDao.markAsDeleted(id)
+
+    // Daily Stats
+    private fun getTodayDateString(): String {
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+        return sdf.format(Date())
+    }
+
+    suspend fun getTodayStats(jobId: Long): DailyJobStatsEntity {
+        val date = getTodayDateString()
+        return statsDao.getStats(jobId, date) ?: DailyJobStatsEntity(jobId = jobId, date = date)
+    }
+
+    fun getTodayStatsFlow(jobId: Long): Flow<DailyJobStatsEntity?> {
+        return statsDao.getStatsFlow(jobId, getTodayDateString())
+    }
+
+    fun getTodayTotalStatsFlow(): Flow<TodayTotalStats?> {
+        return statsDao.getTodayTotalStatsFlow(getTodayDateString())
+    }
+
+    suspend fun incrementTodayStats(jobId: Long, count: Int, bytes: Long) {
+        val date = getTodayDateString()
+        val current = statsDao.getStats(jobId, date)
+        if (current == null) {
+            statsDao.insertOrUpdate(
+                DailyJobStatsEntity(
+                    jobId = jobId,
+                    date = date,
+                    downloadCount = count,
+                    mobileBytesUsed = bytes
+                )
+            )
+        } else {
+            statsDao.incrementStats(jobId, date, count, bytes)
+        }
+    }
+}

@@ -1,0 +1,49 @@
+package com.hyypucs.y2sync.ui.navigation
+
+import androidx.compose.runtime.Composable
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.navArgument
+import com.hyypucs.y2sync.ui.jobedit.JobEditScreen
+import com.hyypucs.y2sync.ui.jobedit.JobEditViewModel
+import com.hyypucs.y2sync.ui.joblist.JobListScreen
+import com.hyypucs.y2sync.ui.joblist.JobListViewModel
+
+@Composable
+fun AppNavHost(navController: NavHostController) {
+    NavHost(
+        navController = navController,
+        startDestination = Screen.JobList.route
+    ) {
+        composable(Screen.JobList.route) {
+            val viewModel: JobListViewModel = hiltViewModel()
+            JobListScreen(
+                viewModel = viewModel,
+                onNavigateToAddJob = { navController.navigate(Screen.JobAdd.route) },
+                onNavigateToEditJob = { jobId -> navController.navigate(Screen.JobEdit.createRoute(jobId)) }
+            )
+        }
+
+        composable(Screen.JobAdd.route) {
+            val viewModel: JobEditViewModel = hiltViewModel()
+            JobEditScreen(
+                viewModel = viewModel,
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(
+            route = Screen.JobEdit.route,
+            arguments = listOf(navArgument("jobId") { type = NavType.LongType })
+        ) {
+            val viewModel: JobEditViewModel = hiltViewModel()
+            JobEditScreen(
+                viewModel = viewModel,
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+    }
+}
