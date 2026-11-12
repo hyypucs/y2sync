@@ -17,11 +17,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BatteryAlert
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
@@ -46,6 +48,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -383,7 +386,16 @@ fun JobItemCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onClick() }
+            .clickable { onClick() },
+        colors = CardDefaults.cardColors(
+            containerColor = if (job.isActive) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+            else MaterialTheme.colorScheme.surface
+        ),
+        border = androidx.compose.foundation.BorderStroke(
+            width = 1.dp,
+            color = if (job.isActive) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)
+        )
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -396,14 +408,21 @@ fun JobItemCard(
                         Text(
                             job.title,
                             style = MaterialTheme.typography.titleMedium,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                             color = if (job.isActive) {
                                 MaterialTheme.colorScheme.onSurface
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             }
                         )
+                        Icon(
+                            Icons.Default.ChevronRight,
+                            contentDescription = "상세 보기",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                            modifier = Modifier.size(18.dp).padding(start = 2.dp)
+                        )
                         if (!job.isActive) {
-                            Spacer(modifier = Modifier.width(8.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
                             Card(
                                 colors = CardDefaults.cardColors(
                                     containerColor = MaterialTheme.colorScheme.surfaceVariant
@@ -459,33 +478,53 @@ fun JobItemCard(
             } else {
                 MaterialTheme.colorScheme.onSurfaceVariant
             }
-            Text("원격 경로: ${job.remotePath}", style = MaterialTheme.typography.bodySmall, color = detailColor)
-            Text(
-                "저장소: ${if (job.saveToMediaStore) "미디어 저장소(Pictures/${job.mediaStoreSubfolder})" else if (job.localTreeUri.startsWith("content://")) "로컬 폴더(SAF)" else "로컬 폴더"}",
-                style = MaterialTheme.typography.bodySmall,
-                color = detailColor
-            )
-            val netConditionText = buildString {
-                if (!job.allowCellular) {
-                    append("Wi-Fi 전용")
-                    if (job.wifiDailyMaxCount > 0) append("(일일 ${job.wifiDailyMaxCount}개)")
-                } else {
-                    append("Wi-Fi")
-                    if (job.wifiDailyMaxCount > 0) append("(일일 ${job.wifiDailyMaxCount}개)")
-                    append(" + 셀룰러 허용")
-                    val cellLimits = mutableListOf<String>()
-                    if (job.cellularDailyMaxMb > 0L) cellLimits.add("${job.cellularDailyMaxMb}MB")
-                    if (job.cellularDailyMaxCount > 0) cellLimits.add("${job.cellularDailyMaxCount}개")
-                    if (cellLimits.isNotEmpty()) {
-                        append("(${cellLimits.joinToString(", ")})")
-                    }
+            // 태그 칩 형태의 핵심 요약 정보 (Visual Clarity)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
+                ) {
+                    Text(
+                        if (job.saveToMediaStore) "구글포토/갤러리" else "로컬 폴더",
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+                Surface(
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
+                    color = if (!job.allowCellular) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                    else MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.6f)
+                ) {
+                    Text(
+                        if (!job.allowCellular) "Wi-Fi 전용" else "셀룰러 허용",
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        color = if (!job.allowCellular) MaterialTheme.colorScheme.onPrimaryContainer
+                        else MaterialTheme.colorScheme.onTertiaryContainer
+                    )
+                }
+                Surface(
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant
+                ) {
+                    Text(
+                        if (job.autoScanIntervalMinutes > 0) "${job.autoScanIntervalMinutes}분 주기" else "수동",
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
-            Text(
-                "조건: $netConditionText | 모니터링: ${if (job.autoScanIntervalMinutes > 0) "${job.autoScanIntervalMinutes}분 주기" else "수동"} | 잔여용량보장: ${job.minFreeStorageMb}MB | 자동삭제: ${if (job.autoDeleteHours > 0) "${job.autoDeleteHours}시간 후" else "영구보관"}",
-                style = MaterialTheme.typography.bodySmall,
-                color = detailColor
-            )
+
+            Text("경로: ${job.remotePath}", style = MaterialTheme.typography.bodySmall, color = detailColor)
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
