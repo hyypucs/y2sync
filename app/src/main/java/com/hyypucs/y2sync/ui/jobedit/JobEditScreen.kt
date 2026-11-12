@@ -5,6 +5,8 @@ import androidx.activity.compose.BackHandler
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -39,6 +41,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
@@ -487,28 +490,109 @@ fun JobEditScreen(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(12.dp)) {
+                Column(modifier = Modifier.padding(14.dp)) {
                     Text("로컬 중복 파일 처리 정책", style = MaterialTheme.typography.titleSmall)
                     Text(
                         "다운로드 이력이 없더라도 기기(갤러리/폴더)에 동일 파일이 이미 존재할 때 동작을 결정합니다.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // 옵션 1: 스킵
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (state.duplicateStrategy == "SKIP")
+                                MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surface
+                        ),
+                        border = BorderStroke(
+                            width = if (state.duplicateStrategy == "SKIP") 2.dp else 1.dp,
+                            color = if (state.duplicateStrategy == "SKIP")
+                                MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { viewModel.onDuplicateStrategyChange("SKIP") }
                     ) {
-                        FilterChip(
-                            selected = state.duplicateStrategy == "SKIP",
-                            onClick = { viewModel.onDuplicateStrategyChange("SKIP") },
-                            label = { Text("스킵 (크기 일치 시 완료 처리)") }
-                        )
-                        FilterChip(
-                            selected = state.duplicateStrategy == "OVERWRITE",
-                            onClick = { viewModel.onDuplicateStrategyChange("OVERWRITE") },
-                            label = { Text("기존 파일 삭제 후 덮어쓰기") }
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = state.duplicateStrategy == "SKIP",
+                                onClick = { viewModel.onDuplicateStrategyChange("SKIP") }
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "스킵 (권장)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (state.duplicateStrategy == "SKIP")
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    else MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    "파일 크기가 같으면 네트워크 다운로드 없이 즉시 완료 처리합니다. (트래픽 절약)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (state.duplicateStrategy == "SKIP")
+                                        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                    else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    // 옵션 2: 덮어쓰기
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (state.duplicateStrategy == "OVERWRITE")
+                                MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surface
+                        ),
+                        border = BorderStroke(
+                            width = if (state.duplicateStrategy == "OVERWRITE") 2.dp else 1.dp,
+                            color = if (state.duplicateStrategy == "OVERWRITE")
+                                MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { viewModel.onDuplicateStrategyChange("OVERWRITE") }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = state.duplicateStrategy == "OVERWRITE",
+                                onClick = { viewModel.onDuplicateStrategyChange("OVERWRITE") }
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "기존 파일 삭제 후 덮어쓰기",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (state.duplicateStrategy == "OVERWRITE")
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    else MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    "로컬에 남아있는 기존 파일을 먼저 지우고 새로 다운로드합니다. (중복 복사본 방지)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (state.duplicateStrategy == "OVERWRITE")
+                                        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                    else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
             }
