@@ -118,25 +118,52 @@ fun JobDetailScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "오늘 Wi-Fi 한도: $todayDownloaded / $effectiveLimit 개" +
+                                text = "오늘 한도: $todayDownloaded / $effectiveLimit" +
                                     if (extraGranted > 0) " (+${extraGranted})" else "",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (isLimitReached) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (isLimitReached) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f, fill = false),
+                                maxLines = 1
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                OutlinedButton(
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                FilledTonalButton(
                                     onClick = { viewModel.addExtraDownloadLimit(100) },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                    modifier = Modifier.height(28.dp)
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                    modifier = Modifier.defaultMinSize(minWidth = 56.dp, minHeight = 28.dp)
                                 ) {
-                                    Text("+100개", style = MaterialTheme.typography.labelSmall)
+                                    Icon(
+                                        Icons.Default.Add,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(2.dp))
+                                    Text(
+                                        "100",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        softWrap = false,
+                                        maxLines = 1
+                                    )
                                 }
                                 Button(
                                     onClick = { viewModel.addExtraDownloadLimit(1000) },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                    modifier = Modifier.height(28.dp)
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                    modifier = Modifier.defaultMinSize(minWidth = 56.dp, minHeight = 28.dp)
                                 ) {
-                                    Text("+1,000개", style = MaterialTheme.typography.labelSmall)
+                                    Icon(
+                                        Icons.Default.Add,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(2.dp))
+                                    Text(
+                                        "1K",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        softWrap = false,
+                                        maxLines = 1
+                                    )
                                 }
                             }
                         }

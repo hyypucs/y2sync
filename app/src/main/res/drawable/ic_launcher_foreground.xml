@@ -1,0 +1,46 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 좌상단 -> 우하단 동기화 회전 호 (Sync Arc 1) -->
+    <path
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:strokeColor="#38BDF8"
+        android:pathData="M 36,44 A 20,20 0 0,1 72,44">
+    </path>
+
+    <!-- 상단 화살표 머리 -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M 69,38 L 76,45 L 67,49 Z" />
+
+    <!-- 우하단 -> 좌상단 동기화 회전 호 (Sync Arc 2) -->
+    <path
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:strokeColor="#818CF8"
+        android:pathData="M 72,64 A 20,20 0 0,1 36,64">
+    </path>
+
+    <!-- 하단 화살표 머리 -->
+    <path
+        android:fillColor="#818CF8"
+        android:pathData="M 39,70 L 32,63 L 41,59 Z" />
+
+    <!-- 중앙 다운로드 화살표 (샤프한 다운로드 셰이프) -->
+    <path
+        android:strokeWidth="4"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M 54,42 L 54,62 M 46,55 L 54,63 L 62,55" />
+
+    <!-- 미디어 동기화 포인트 점 (시안 발광) -->
+    <path
+        android:fillColor="#22D3EE"
+        android:pathData="M 54,69 A 1.5,1.5 0 1,1 54,72 A 1.5,1.5 0 1,1 54,69" />
+</vector>
