@@ -24,7 +24,7 @@ import com.hyypucs.y2sync.data.model.WebDavServerEntity
         SyncLogEntity::class,
         DownloadTaskEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {

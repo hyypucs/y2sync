@@ -7,11 +7,13 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hyypucs.y2sync.data.mediastore.MediaStoreHelper
+import com.hyypucs.y2sync.data.model.DailyJobStatsEntity
 import com.hyypucs.y2sync.data.model.DownloadJobEntity
 import com.hyypucs.y2sync.data.model.DownloadTaskEntity
 import com.hyypucs.y2sync.data.model.DownloadedFileEntity
 import com.hyypucs.y2sync.data.model.SyncLogEntity
 import com.hyypucs.y2sync.data.repository.SyncRepository
+import com.hyypucs.y2sync.worker.WorkScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +54,28 @@ class JobDetailViewModel @Inject constructor(
 
     val jobLogs: StateFlow<List<SyncLogEntity>> = repository.getLogsByJobFlow(jobId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val todayStats: StateFlow<DailyJobStatsEntity?> = repository.getTodayStatsFlow(jobId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    fun addExtraDownloadLimit(count: Int) {
+        viewModelScope.launch {
+            repository.addExtraDownloadLimit(jobId, count)
+            repository.insertLog(
+                jobId,
+                "한도 임시 연장",
+                "INFO",
+                "",
+                "오늘 다운로드 한도를 ${count}개 추가했습니다. (다운로드 즉시 재개)"
+            )
+            // 잡이 비활성화되어 있다면 자동 활성화
+            val currentJob = job.value
+            if (currentJob != null && !currentJob.isActive) {
+                repository.updateJobActiveStatus(currentJob.id, true)
+            }
+            WorkScheduler.triggerImmediateDownload(context)
+        }
+    }
 
     fun toggleJobActive() {
         val currentJob = job.value ?: return

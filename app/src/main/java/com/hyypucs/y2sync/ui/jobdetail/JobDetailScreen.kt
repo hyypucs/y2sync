@@ -5,6 +5,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
@@ -36,6 +37,7 @@ fun JobDetailScreen(
     val tasks by viewModel.tasks.collectAsState()
     val downloadedFiles by viewModel.downloadedFiles.collectAsState()
     val logs by viewModel.jobLogs.collectAsState()
+    val todayStats by viewModel.todayStats.collectAsState()
 
     var selectedTabIndex by remember { mutableIntStateOf(0) }
     val tabTitles = listOf("진행/대기 ($pendingCount)", "완료 ($completedCount)", "로그 (${logs.size})")
@@ -99,6 +101,45 @@ fun JobDetailScreen(
                             .fillMaxWidth()
                             .height(8.dp)
                     )
+
+                    // 오늘 다운로드 한도 및 추가 받기 버튼
+                    val currentJob = job
+                    if (currentJob != null && currentJob.wifiDailyMaxCount > 0) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        val todayDownloaded = todayStats?.wifiDownloadCount ?: 0
+                        val extraGranted = todayStats?.extraDownloadCount ?: 0
+                        val effectiveLimit = currentJob.wifiDailyMaxCount + extraGranted
+                        val isLimitReached = todayDownloaded >= effectiveLimit
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "오늘 Wi-Fi 한도: $todayDownloaded / $effectiveLimit 개" +
+                                    if (extraGranted > 0) " (+${extraGranted})" else "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (isLimitReached) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                OutlinedButton(
+                                    onClick = { viewModel.addExtraDownloadLimit(100) },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                    modifier = Modifier.height(28.dp)
+                                ) {
+                                    Text("+100개", style = MaterialTheme.typography.labelSmall)
+                                }
+                                Button(
+                                    onClick = { viewModel.addExtraDownloadLimit(1000) },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                    modifier = Modifier.height(28.dp)
+                                ) {
+                                    Text("+1,000개", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                    }
 
                     // 현재 다운로드 중인 파일 표시
                     activeTask?.let { task ->

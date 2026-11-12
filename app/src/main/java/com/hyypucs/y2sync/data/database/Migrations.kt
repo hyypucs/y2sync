@@ -25,3 +25,9 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
         )
     }
 }
+
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `daily_job_stats` ADD COLUMN `extra_download_count` INTEGER NOT NULL DEFAULT 0")
+    }
+}

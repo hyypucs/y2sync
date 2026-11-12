@@ -28,5 +28,7 @@ data class DailyJobStatsEntity(
     @ColumnInfo(name = "cellular_download_count")
     val cellularDownloadCount: Int = 0,
     @ColumnInfo(name = "cellular_bytes_used")
-    val cellularBytesUsed: Long = 0L
+    val cellularBytesUsed: Long = 0L,
+    @ColumnInfo(name = "extra_download_count", defaultValue = "0")
+    val extraDownloadCount: Int = 0
 )

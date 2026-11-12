@@ -46,6 +46,14 @@ interface DailyJobStatsDao {
             "cellular_bytes_used = cellular_bytes_used + :cellularBytes"
     )
     suspend fun upsertIncrement(jobId: Long, date: String, wifiCount: Int, cellularCount: Int, cellularBytes: Long)
+
+    @Query(
+        "INSERT INTO daily_job_stats (job_id, date, extra_download_count) " +
+            "VALUES (:jobId, :date, :extraCount) " +
+            "ON CONFLICT(job_id, date) DO UPDATE SET " +
+            "extra_download_count = extra_download_count + :extraCount"
+    )
+    suspend fun addExtraDownloadCount(jobId: Long, date: String, extraCount: Int)
 }
 
 data class TodayTotalStats(

@@ -153,7 +153,8 @@ class DownloadWorker @AssistedInject constructor(
         val context = JobRunContext(
             wifiCount = todayStats.wifiDownloadCount,
             cellularCount = todayStats.cellularDownloadCount,
-            cellularBytes = todayStats.cellularBytesUsed
+            cellularBytes = todayStats.cellularBytesUsed,
+            extraLimit = todayStats.extraDownloadCount
         )
         val maxCellularBytes = if (job.cellularDailyMaxMb > 0) job.cellularDailyMaxMb * 1024 * 1024 else Long.MAX_VALUE
 
@@ -224,7 +225,8 @@ class DownloadWorker @AssistedInject constructor(
     private class JobRunContext(
         var wifiCount: Int,
         var cellularCount: Int,
-        var cellularBytes: Long
+        var cellularBytes: Long,
+        var extraLimit: Int = 0
     ) {
         /** 이번 실행에서 이미 시도한 태스크 — 실패한 태스크가 스캔 배치마다 재시도되는 것을 막는다 */
         val attemptedTaskIds = mutableSetOf<Long>()
@@ -279,16 +281,18 @@ class DownloadWorker @AssistedInject constructor(
                 return true
             }
 
-            // Wi-Fi 환경 일일 파일 개수 한도 검증
-            if (isWifiNow && job.wifiDailyMaxCount > 0 && context.wifiCount >= job.wifiDailyMaxCount) {
-                repository.insertLog(job.id, job.title, "INFO", "", "Wi-Fi 일일 최대 다운로드 개수(${job.wifiDailyMaxCount}개) 도달")
+            // Wi-Fi 환경 일일 파일 개수 한도 검증 (기본 한도 + 당일 추가 부스트 한도)
+            val effectiveWifiMax = if (job.wifiDailyMaxCount > 0) job.wifiDailyMaxCount + context.extraLimit else 0
+            if (isWifiNow && effectiveWifiMax > 0 && context.wifiCount >= effectiveWifiMax) {
+                repository.insertLog(job.id, job.title, "INFO", "", "Wi-Fi 일일 최대 다운로드 개수(${effectiveWifiMax}개, 기본 ${job.wifiDailyMaxCount} + 추가 ${context.extraLimit}) 도달")
                 return true
             }
 
             // 셀룰러 환경 일일 파일 개수 및 데이터 트래픽 한도 검증
             if (isCellularNow) {
-                if (job.cellularDailyMaxCount > 0 && context.cellularCount >= job.cellularDailyMaxCount) {
-                    repository.insertLog(job.id, job.title, "INFO", "", "셀룰러 일일 최대 다운로드 개수(${job.cellularDailyMaxCount}개) 도달")
+                val effectiveCellularMax = if (job.cellularDailyMaxCount > 0) job.cellularDailyMaxCount + context.extraLimit else 0
+                if (effectiveCellularMax > 0 && context.cellularCount >= effectiveCellularMax) {
+                    repository.insertLog(job.id, job.title, "INFO", "", "셀룰러 일일 최대 다운로드 개수(${effectiveCellularMax}개) 도달")
                     return true
                 }
                 if (maxCellularBytes < Long.MAX_VALUE && (context.cellularBytes + remainingBytes > maxCellularBytes)) {

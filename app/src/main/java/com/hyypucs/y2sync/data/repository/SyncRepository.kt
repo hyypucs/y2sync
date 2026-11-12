@@ -158,6 +158,10 @@ class SyncRepository @Inject constructor(
         statsDao.upsertIncrement(jobId, getTodayDateString(), wifiCount, cellularCount, cellularBytes)
     }
 
+    suspend fun addExtraDownloadLimit(jobId: Long, extraCount: Int) {
+        statsDao.addExtraDownloadCount(jobId, getTodayDateString(), extraCount)
+    }
+
     // Sync Logs
     fun getRecentLogsFlow(limit: Int = 200): Flow<List<SyncLogEntity>> =
         syncLogDao.getRecentLogsFlow(limit)
