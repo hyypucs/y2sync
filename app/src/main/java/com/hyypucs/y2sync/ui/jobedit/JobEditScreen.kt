@@ -195,10 +195,12 @@ fun JobEditScreen(
                     Text(if (state.isTestingConnection) "연결 확인 중..." else "${state.serverProtocol} 연결 테스트")
                 }
                 state.connectionTestResult?.let {
+                    val isSuccess = it.startsWith("연결 성공")
                     Text(
                         text = it,
                         modifier = Modifier.padding(start = 12.dp),
-                        style = MaterialTheme.typography.bodyMedium
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (isSuccess) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                     )
                 }
             }
