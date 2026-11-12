@@ -121,7 +121,7 @@ class SmbStorageClient @Inject constructor() : RemoteStorageClient {
         remotePath: String,
         password: String,
         bytesDownloaded: Long
-    ): Pair<Closeable, InputStream> {
+    ): DownloadStreamResult {
         val client = SMBClient()
         val host = extractHost(server.baseUrl)
         val port = if (server.port > 0) server.port else 445
@@ -142,8 +142,14 @@ class SmbStorageClient @Inject constructor() : RemoteStorageClient {
         )
 
         val inputStream = file.inputStream
+        var isPartial = false
         if (bytesDownloaded > 0L) {
-            inputStream.skip(bytesDownloaded)
+            val skipped = inputStream.skip(bytesDownloaded)
+            if (skipped < bytesDownloaded) {
+                // skip에 실패했거나 파일 끝을 초과한 경우
+                throw RangeNotSupportedException("SMB skip failed: requested $bytesDownloaded, skipped $skipped")
+            }
+            isPartial = true
         }
 
         val compositeCloseable = Closeable {
@@ -155,6 +161,6 @@ class SmbStorageClient @Inject constructor() : RemoteStorageClient {
             try { client.close() } catch (_: Exception) {}
         }
 
-        return Pair(compositeCloseable, inputStream)
+        return DownloadStreamResult(compositeCloseable, inputStream, isPartial)
     }
 }

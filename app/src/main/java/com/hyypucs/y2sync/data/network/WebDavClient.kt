@@ -94,7 +94,7 @@ class WebDavClient @Inject constructor() : RemoteStorageClient {
         remotePath: String,
         password: String,
         bytesDownloaded: Long
-    ): Pair<Closeable, InputStream> {
+    ): DownloadStreamResult {
         val fullUrl = buildFullUrl(server.baseUrl, remotePath)
         val requestBuilder = Request.Builder()
             .url(fullUrl)
@@ -106,12 +106,17 @@ class WebDavClient @Inject constructor() : RemoteStorageClient {
         }
 
         val response = okHttpClient.newCall(requestBuilder.build()).execute()
+        if (response.code == 416) {
+            response.close()
+            throw RangeNotSupportedException("HTTP 416 Range Not Satisfiable")
+        }
         if (!response.isSuccessful && response.code != 206) {
             response.close()
             throw IllegalStateException("Failed to download: HTTP ${response.code}")
         }
+        val isPartial = (response.code == 206)
         val body = response.body ?: throw IllegalStateException("Empty response body")
-        return Pair(response, body.byteStream())
+        return DownloadStreamResult(response, body.byteStream(), isPartial)
     }
 
     private fun buildFullUrl(baseUrl: String, path: String): String {

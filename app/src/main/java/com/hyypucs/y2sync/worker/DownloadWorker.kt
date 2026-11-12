@@ -20,6 +20,7 @@ import com.hyypucs.y2sync.data.model.DownloadJobEntity
 import com.hyypucs.y2sync.data.model.DownloadTaskEntity
 import com.hyypucs.y2sync.data.model.DownloadedFileEntity
 import com.hyypucs.y2sync.data.model.WebDavServerEntity
+import com.hyypucs.y2sync.data.network.RangeNotSupportedException
 import com.hyypucs.y2sync.data.network.RemoteStorageManager
 import com.hyypucs.y2sync.data.network.WebDavResource
 import com.hyypucs.y2sync.data.repository.SyncRepository
@@ -251,15 +252,52 @@ class DownloadWorker @AssistedInject constructor(
             if (!cacheDir.exists()) cacheDir.mkdirs()
             val tempFile = File(cacheDir, "${task.id}_${res.name}.part")
 
-            val currentDownloaded = if (tempFile.exists()) tempFile.length() else 0L
+            var currentDownloaded = if (tempFile.exists()) tempFile.length() else 0L
             repository.updateTaskProgress(task.id, currentDownloaded, "DOWNLOADING")
 
-            val (closeable, inputStream) = remoteStorageManager.openDownloadStream(
-                server = server,
-                remotePath = res.path,
-                password = pass,
-                bytesDownloaded = currentDownloaded
-            )
+            val streamResult = try {
+                remoteStorageManager.openDownloadStream(
+                    server = server,
+                    remotePath = res.path,
+                    password = pass,
+                    bytesDownloaded = currentDownloaded
+                )
+            } catch (re: RangeNotSupportedException) {
+                // 서버가 이어받기(Range/REST/Skip)를 거부하거나 지원하지 않는 경우: 임시 파일 삭제 후 0바이트부터 재시도
+                repository.insertLog(
+                    job.id,
+                    job.title,
+                    "WARNING",
+                    res.name,
+                    "서버에서 이어받기를 지원하지 않아 0바이트부터 새로 다운로드를 시작합니다: ${re.message}"
+                )
+                if (tempFile.exists()) tempFile.delete()
+                currentDownloaded = 0L
+                repository.updateTaskProgress(task.id, 0L, "DOWNLOADING")
+                remoteStorageManager.openDownloadStream(
+                    server = server,
+                    remotePath = res.path,
+                    password = pass,
+                    bytesDownloaded = 0L
+                )
+            }
+
+            // 서버가 Range를 무시하고 전체 파일(200 OK 등)을 처음부터 보낸 경우: 기존 part 파일 덮어쓰기 위해 초기화
+            if (currentDownloaded > 0L && !streamResult.isPartial) {
+                repository.insertLog(
+                    job.id,
+                    job.title,
+                    "WARNING",
+                    res.name,
+                    "서버가 이어받기 오프셋을 지원하지 않고 전체 스트림을 반환하여 0바이트부터 덮어씁니다."
+                )
+                if (tempFile.exists()) tempFile.delete()
+                currentDownloaded = 0L
+                repository.updateTaskProgress(task.id, 0L, "DOWNLOADING")
+            }
+
+            val closeable = streamResult.closeable
+            val inputStream = streamResult.inputStream
 
             var finished = false
             closeable.use {

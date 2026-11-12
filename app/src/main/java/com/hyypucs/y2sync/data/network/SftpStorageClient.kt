@@ -96,10 +96,19 @@ class SftpStorageClient @Inject constructor() : RemoteStorageClient {
         remotePath: String,
         password: String,
         bytesDownloaded: Long
-    ): Pair<Closeable, InputStream> {
+    ): DownloadStreamResult {
         val (session, channel) = createConnectedSession(server, password)
         val targetPath = if (remotePath.startsWith("/")) remotePath else "/$remotePath"
-        val inputStream = channel.get(targetPath, null, bytesDownloaded)
+        val inputStream = try {
+            channel.get(targetPath, null, bytesDownloaded)
+        } catch (e: Exception) {
+            channel.disconnect()
+            session.disconnect()
+            if (bytesDownloaded > 0L) {
+                throw RangeNotSupportedException("SFTP skip offset failed: ${e.message}")
+            }
+            throw e
+        }
 
         val compositeCloseable = Closeable {
             try { inputStream.close() } catch (_: Exception) {}
@@ -107,6 +116,6 @@ class SftpStorageClient @Inject constructor() : RemoteStorageClient {
             try { session.disconnect() } catch (_: Exception) {}
         }
 
-        return Pair(compositeCloseable, inputStream)
+        return DownloadStreamResult(compositeCloseable, inputStream, isPartial = bytesDownloaded > 0L)
     }
 }

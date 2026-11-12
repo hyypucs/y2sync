@@ -104,15 +104,34 @@ class FtpStorageClient @Inject constructor() : RemoteStorageClient {
         remotePath: String,
         password: String,
         bytesDownloaded: Long
-    ): Pair<Closeable, InputStream> {
+    ): DownloadStreamResult {
         val ftp = createConnectedFtpClient(server, password)
+        var isPartial = false
         if (bytesDownloaded > 0L) {
             ftp.setRestartOffset(bytesDownloaded)
+            val replyCode = ftp.replyCode
+            // 350 Restarting at ... 또는 긍정 응답
+            if (FTPReply.isPositiveIntermediate(replyCode) || FTPReply.isPositiveCompletion(replyCode)) {
+                isPartial = true
+            } else {
+                // 서버가 REST 커맨드(이어받기)를 지원하지 않는 경우
+                ftp.logout()
+                ftp.disconnect()
+                throw RangeNotSupportedException("FTP REST command not supported (reply: $replyCode)")
+            }
         }
 
         val targetPath = if (remotePath.startsWith("/")) remotePath else "/$remotePath"
         val inputStream = ftp.retrieveFileStream(targetPath)
-            ?: throw IllegalStateException("FTP retrieveFileStream failed: ${ftp.replyString}")
+        if (inputStream == null) {
+            val reply = ftp.replyString
+            ftp.disconnect()
+            if (bytesDownloaded > 0L) {
+                // 오프셋 지정 후 파일 스트림 열기 실패 시 이어받기 미지원일 확률 높음
+                throw RangeNotSupportedException("FTP retrieveFileStream failed with offset: $reply")
+            }
+            throw IllegalStateException("FTP retrieveFileStream failed: $reply")
+        }
 
         val compositeCloseable = Closeable {
             try { inputStream.close() } catch (_: Exception) {}
@@ -121,6 +140,6 @@ class FtpStorageClient @Inject constructor() : RemoteStorageClient {
             try { ftp.disconnect() } catch (_: Exception) {}
         }
 
-        return Pair(compositeCloseable, inputStream)
+        return DownloadStreamResult(compositeCloseable, inputStream, isPartial)
     }
 }

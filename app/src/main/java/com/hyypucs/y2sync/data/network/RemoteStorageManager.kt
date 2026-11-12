@@ -39,7 +39,7 @@ class RemoteStorageManager @Inject constructor(
         remotePath: String,
         password: String,
         bytesDownloaded: Long = 0L
-    ): Pair<Closeable, InputStream> {
+    ): DownloadStreamResult {
         return getClient(server.protocol).openDownloadStream(server, remotePath, password, bytesDownloaded)
     }
 }

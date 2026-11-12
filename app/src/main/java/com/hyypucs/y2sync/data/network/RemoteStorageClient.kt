@@ -4,6 +4,14 @@ import com.hyypucs.y2sync.data.model.WebDavServerEntity
 import java.io.Closeable
 import java.io.InputStream
 
+class RangeNotSupportedException(message: String) : Exception(message)
+
+data class DownloadStreamResult(
+    val closeable: Closeable,
+    val inputStream: InputStream,
+    val isPartial: Boolean
+)
+
 interface RemoteStorageClient {
     suspend fun testConnection(server: WebDavServerEntity, password: String): Result<Boolean>
     suspend fun listResources(
@@ -17,5 +25,5 @@ interface RemoteStorageClient {
         remotePath: String,
         password: String,
         bytesDownloaded: Long = 0L
-    ): Pair<Closeable, InputStream>
+    ): DownloadStreamResult
 }
