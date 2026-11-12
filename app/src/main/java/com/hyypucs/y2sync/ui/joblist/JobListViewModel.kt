@@ -23,6 +23,9 @@ class JobListViewModel @Inject constructor(
     val todayTotalStats: StateFlow<TodayTotalStats?> = repository.getTodayTotalStatsFlow()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
+    fun getPendingTaskCountFlow(jobId: Long): kotlinx.coroutines.flow.Flow<Int> =
+        repository.getPendingTaskCountFlow(jobId)
+
     fun toggleJobActive(job: DownloadJobEntity) {
         viewModelScope.launch {
             repository.updateJobActiveStatus(job.id, !job.isActive)

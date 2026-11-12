@@ -19,6 +19,9 @@ interface DownloadTaskDao {
     @Query("SELECT * FROM download_tasks WHERE status IN ('PENDING', 'DOWNLOADING', 'PAUSED')")
     suspend fun getAllUnfinishedTasks(): List<DownloadTaskEntity>
 
+    @Query("SELECT COUNT(*) FROM download_tasks WHERE job_id = :jobId AND status IN ('PENDING', 'DOWNLOADING', 'PAUSED')")
+    fun getPendingTaskCountFlow(jobId: Long): Flow<Int>
+
     @Query("SELECT * FROM download_tasks WHERE status = 'DOWNLOADING'")
     fun getActiveDownloadingTasksFlow(): Flow<List<DownloadTaskEntity>>
 

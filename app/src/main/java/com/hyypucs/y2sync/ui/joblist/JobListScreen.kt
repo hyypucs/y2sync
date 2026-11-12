@@ -113,8 +113,10 @@ fun JobListScreen(
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)
                 ) {
                     items(jobs, key = { it.id }) { job ->
+                        val pendingCount by viewModel.getPendingTaskCountFlow(job.id).collectAsState(initial = 0)
                         JobItemCard(
                             job = job,
+                            pendingCount = pendingCount,
                             onToggleActive = { viewModel.toggleJobActive(job) },
                             onClick = { onNavigateToEditJob(job.id) },
                             onDelete = { viewModel.deleteJob(job) }
@@ -129,6 +131,7 @@ fun JobListScreen(
 @Composable
 fun JobItemCard(
     job: DownloadJobEntity,
+    pendingCount: Int = 0,
     onToggleActive: () -> Unit,
     onClick: () -> Unit,
     onDelete: () -> Unit
@@ -144,7 +147,16 @@ fun JobItemCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(job.title, style = MaterialTheme.typography.titleMedium)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(job.title, style = MaterialTheme.typography.titleMedium)
+                    if (pendingCount > 0) {
+                        Text(
+                            "대기 큐: ${pendingCount}개 파일 다운로드 대기 중",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
                 Switch(checked = job.isActive, onCheckedChange = { onToggleActive() })
             }
             Spacer(modifier = Modifier.height(8.dp))

@@ -145,11 +145,28 @@ class DownloadWorker @AssistedInject constructor(
                 contentLength = task.totalBytes,
                 lastModified = null
             )
-            downloadFileWithTaskResume(server, password, res, localDir, job, task)
+            val success = downloadFileWithTaskResume(server, password, res, localDir, job, task)
+            if (success) {
+                currentDownloadedCount++
+                val bytesUsed = if (isCellular) res.contentLength else 0L
+                currentMobileBytes += bytesUsed
+                repository.incrementTodayStats(job.id, 1, bytesUsed)
+                val sizeMb = String.format("%.2f", res.contentLength / (1024.0 * 1024.0))
+                repository.insertLog(
+                    job.id,
+                    job.title,
+                    "DOWNLOAD",
+                    res.name,
+                    "이어받기 완료 ($sizeMb MB) [${server.protocol}] -> ${if (job.saveToMediaStore) "구글포토 미디어스토어" else "로컬 폴더"}"
+                )
+            }
         }
 
+        // 1단계: 원격 디렉토리 트리 선행 탐색 (Full Scan) & 대기 큐(DownloadTask) DB 일괄 등록
+        setForeground(createForegroundInfo("원격 파일 목록 스캔 중 [${server.protocol}]: ${job.remotePath}"))
         val queue = ArrayDeque<String>()
         queue.add(job.remotePath)
+        var scannedFilesCount = 0
 
         while (queue.isNotEmpty() && !isStopped && !wifiDisconnected) {
             val currentPath = queue.poll() ?: break
@@ -161,41 +178,13 @@ class DownloadWorker @AssistedInject constructor(
             for (res in resources) {
                 if (isStopped || wifiDisconnected) break
 
-                if (job.wifiOnly && !isCurrentWifiConnected()) {
-                    wifiDisconnected = true
-                    repository.insertLog(job.id, job.title, "WARNING", res.name, "다운로드 중 Wi-Fi 끊김 감지 -> 중지 후 Wi-Fi 재연결 대기")
-                    break
-                }
-
                 if (res.isDirectory) {
                     queue.add(res.path)
                 } else {
                     if (!isSupportedMediaFile(res.name)) continue
                     if (repository.isFileAlreadyDownloaded(res.path)) continue
 
-                    if (!storageSafetyManager.hasSafeStorageMargin(res.contentLength, job.minFreeStorageMb)) {
-                        notifyStorageLow(job.title, storageSafetyManager.getAvailableStorageMb(), job.minFreeStorageMb)
-                        repository.insertLog(
-                            job.id,
-                            job.title,
-                            "WARNING",
-                            res.name,
-                            "기기 잔여 공간(${storageSafetyManager.getAvailableStorageMb()}MB) 부족으로 다운로드 일시 중단"
-                        )
-                        return
-                    }
-
-                    if (job.dailyMaxCount > 0 && currentDownloadedCount >= job.dailyMaxCount) {
-                        repository.insertLog(job.id, job.title, "INFO", "", "일일 최대 다운로드 개수(${job.dailyMaxCount}개) 도달")
-                        return
-                    }
-
-                    if (isCellular && (currentMobileBytes + res.contentLength > maxMobileBytes)) {
-                        repository.insertLog(job.id, job.title, "WARNING", "", "일일 모바일 데이터 한도 초과로 중단")
-                        return
-                    }
-
-                    var existingTask = repository.getTaskByRemotePath(res.path)
+                    val existingTask = repository.getTaskByRemotePath(res.path)
                     if (existingTask == null) {
                         repository.saveOrUpdateTask(
                             DownloadTaskEntity(
@@ -206,34 +195,71 @@ class DownloadWorker @AssistedInject constructor(
                                 status = "PENDING"
                             )
                         )
-                        existingTask = repository.getTaskByRemotePath(res.path)
-                    }
-
-                    if (existingTask != null) {
-                        val success = downloadFileWithTaskResume(
-                            server,
-                            password,
-                            res,
-                            localDir,
-                            job,
-                            existingTask
-                        )
-                        if (success) {
-                            currentDownloadedCount++
-                            val bytesUsed = if (isCellular) res.contentLength else 0L
-                            currentMobileBytes += bytesUsed
-                            repository.incrementTodayStats(job.id, 1, bytesUsed)
-                            val sizeMb = String.format("%.2f", res.contentLength / (1024.0 * 1024.0))
-                            repository.insertLog(
-                                job.id,
-                                job.title,
-                                "DOWNLOAD",
-                                res.name,
-                                "다운로드 완료 ($sizeMb MB) [${server.protocol}] -> ${if (job.saveToMediaStore) "구글포토 미디어스토어" else "로컬 폴더"}"
-                            )
-                        }
+                        scannedFilesCount++
                     }
                 }
+            }
+        }
+
+        if (scannedFilesCount > 0) {
+            repository.insertLog(job.id, job.title, "INFO", "", "원격 하위 디렉토리 스캔 완료: 신규 다운로드 대상 ${scannedFilesCount}건 큐 등록")
+        }
+
+        // 2단계: 등록된 대기 큐(DownloadTask) 순차 다운로드 파이프라인
+        val pendingTasks = repository.getUnfinishedTasksByJob(job.id)
+        for (task in pendingTasks) {
+            if (isStopped || wifiDisconnected) break
+
+            if (job.wifiOnly && !isCurrentWifiConnected()) {
+                wifiDisconnected = true
+                repository.insertLog(job.id, job.title, "WARNING", task.fileName, "다운로드 중 Wi-Fi 끊김 감지 -> 중지 후 Wi-Fi 재연결 대기")
+                break
+            }
+
+            if (!storageSafetyManager.hasSafeStorageMargin(task.totalBytes, job.minFreeStorageMb)) {
+                notifyStorageLow(job.title, storageSafetyManager.getAvailableStorageMb(), job.minFreeStorageMb)
+                repository.insertLog(
+                    job.id,
+                    job.title,
+                    "WARNING",
+                    task.fileName,
+                    "기기 잔여 공간(${storageSafetyManager.getAvailableStorageMb()}MB) 부족으로 다운로드 일시 중단"
+                )
+                return
+            }
+
+            if (job.dailyMaxCount > 0 && currentDownloadedCount >= job.dailyMaxCount) {
+                repository.insertLog(job.id, job.title, "INFO", "", "일일 최대 다운로드 개수(${job.dailyMaxCount}개) 도달")
+                return
+            }
+
+            if (isCellular && (currentMobileBytes + task.totalBytes > maxMobileBytes)) {
+                repository.insertLog(job.id, job.title, "WARNING", "", "일일 모바일 데이터 한도 초과로 중단")
+                return
+            }
+
+            val res = WebDavResource(
+                name = task.fileName,
+                path = task.remotePath,
+                isDirectory = false,
+                contentLength = task.totalBytes,
+                lastModified = null
+            )
+
+            val success = downloadFileWithTaskResume(server, password, res, localDir, job, task)
+            if (success) {
+                currentDownloadedCount++
+                val bytesUsed = if (isCellular) task.totalBytes else 0L
+                currentMobileBytes += bytesUsed
+                repository.incrementTodayStats(job.id, 1, bytesUsed)
+                val sizeMb = String.format("%.2f", task.totalBytes / (1024.0 * 1024.0))
+                repository.insertLog(
+                    job.id,
+                    job.title,
+                    "DOWNLOAD",
+                    task.fileName,
+                    "다운로드 완료 ($sizeMb MB) [${server.protocol}] -> ${if (job.saveToMediaStore) "구글포토 미디어스토어" else "로컬 폴더"}"
+                )
             }
         }
     }
