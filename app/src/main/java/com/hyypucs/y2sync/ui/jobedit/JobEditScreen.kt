@@ -492,8 +492,11 @@ fun JobEditScreen(
                 onValueChange = { viewModel.onAutoDeleteHoursChange(it.filter { ch -> ch.isDigit() }.take(9)) },
                 label = { Text("구글포토 백업 후 로컬 자동 삭제 대기 시간 (시간 단위, 0: 삭제 안함)") },
                 supportingText = {
-                    if ((state.autoDeleteHours.toIntOrNull() ?: 0) > 0) {
-                        Text("설정한 시간이 지나면 로컬 파일이 자동 삭제됩니다. 구글포토 백업이 끝났는지 먼저 확인하세요.")
+                    val hours = state.autoDeleteHours.toIntOrNull() ?: 0
+                    if (hours > 0) {
+                        Text("다운로드 완료 후 ${hours}시간(기본 48시간 권장) 동안 보관 후 로컬에서 자동 삭제됩니다. 0으로 두면 구글포토 앱의 [기기 용량 확보] 기능으로 직접 정리할 수 있습니다.")
+                    } else {
+                        Text("0으로 설정되어 로컬 파일이 자동 삭제되지 않습니다. 구글포토 백업 후 구글포토 앱 내에서 수동 정리하세요.")
                     }
                 },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),

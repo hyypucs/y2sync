@@ -42,7 +42,7 @@ data class DownloadJobEntity(
     @ColumnInfo(name = "min_free_storage_mb")
     val minFreeStorageMb: Long = 1024L, // 기기 최소 보장 잔여 용량 (기본 1024MB = 1GB)
     @ColumnInfo(name = "auto_delete_hours")
-    val autoDeleteHours: Int = 0, // 0 = 삭제 안함
+    val autoDeleteHours: Int = 48, // 0 = 삭제 안함 (기본 48시간 유예)
     @ColumnInfo(name = "auto_scan_interval_minutes")
     val autoScanIntervalMinutes: Int = 60, // 신규 파일 자동 모니터링/스캔 주기 (분 단위, 0 = 수동)
     @ColumnInfo(name = "is_active")

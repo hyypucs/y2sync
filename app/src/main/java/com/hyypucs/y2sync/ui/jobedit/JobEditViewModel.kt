@@ -28,7 +28,7 @@ data class JobEditUiState(
     val dailyMaxCount: String = "0",
     val dailyMaxMobileMb: String = "0",
     val minFreeStorageMb: String = "1024",
-    val autoDeleteHours: String = "2",
+    val autoDeleteHours: String = "48",
     val autoScanIntervalMinutes: String = "60",
     val serverName: String = "",
     val serverProtocol: String = "WEBDAV", // WEBDAV, SMB, FTP, SFTP
