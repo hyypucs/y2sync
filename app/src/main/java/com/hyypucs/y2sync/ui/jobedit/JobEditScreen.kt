@@ -18,6 +18,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -93,7 +95,7 @@ fun JobEditScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(4.dp))
             Text("WebDAV 서버 접속 정보", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(
                 value = state.serverBaseUrl,
@@ -131,8 +133,8 @@ fun JobEditScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-            Text("경로 및 저장소 설정", style = MaterialTheme.typography.titleMedium)
+            Spacer(modifier = Modifier.height(4.dp))
+            Text("원격 및 저장소 설정", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(
                 value = state.remotePath,
                 onValueChange = { viewModel.onRemotePathChange(it) },
@@ -140,20 +142,58 @@ fun JobEditScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            OutlinedButton(
-                onClick = { directoryLauncher.launch(null) },
+            // 구글포토 연동 모드 스위치
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(if (state.localTreeUri.isBlank()) "로컬 다운로드 저장 폴더 선택 (SAF)" else "폴더 선택 완료")
-            }
-            if (state.localTreeUri.isNotBlank()) {
-                Text(
-                    text = "URI: ${state.localTreeUri}",
-                    style = MaterialTheme.typography.bodySmall
-                )
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("구글포토 자동 백업 연동 (MediaStore)", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Pictures 폴더에 직접 저장하여 구글포토가 자동 백업하도록 연동합니다.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Switch(
+                            checked = state.saveToMediaStore,
+                            onCheckedChange = { viewModel.onSaveToMediaStoreChange(it) }
+                        )
+                    }
+
+                    if (state.saveToMediaStore) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = state.mediaStoreSubfolder,
+                            onValueChange = { viewModel.onMediaStoreSubfolderChange(it) },
+                            label = { Text("하위 폴더명 (예: y2sync -> Pictures/y2sync)") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            if (!state.saveToMediaStore) {
+                OutlinedButton(
+                    onClick = { directoryLauncher.launch(null) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (state.localTreeUri.isBlank()) "로컬 다운로드 저장 폴더 선택 (SAF)" else "폴더 선택 완료")
+                }
+                if (state.localTreeUri.isNotBlank()) {
+                    Text(
+                        text = "URI: ${state.localTreeUri}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
             Text("제약조건 및 자동 삭제 정책", style = MaterialTheme.typography.titleMedium)
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -186,7 +226,7 @@ fun JobEditScreen(
             OutlinedTextField(
                 value = state.autoDeleteHours,
                 onValueChange = { viewModel.onAutoDeleteHoursChange(it) },
-                label = { Text("다운로드 후 자동 삭제 대기 시간 (시간 단위, 0: 삭제 안함)") },
+                label = { Text("구글포토 백업 후 로컬 자동 삭제 대기 시간 (시간 단위, 0: 삭제 안함)") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth()
             )

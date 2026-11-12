@@ -29,6 +29,10 @@ data class DownloadJobEntity(
     val remotePath: String,
     @ColumnInfo(name = "local_tree_uri")
     val localTreeUri: String,
+    @ColumnInfo(name = "save_to_mediastore")
+    val saveToMediaStore: Boolean = false, // 구글포토 백업 연동용 MediaStore(Pictures/y2sync) 저장 모드
+    @ColumnInfo(name = "mediastore_subfolder")
+    val mediaStoreSubfolder: String = "y2sync", // Pictures 하위 디렉토리명
     @ColumnInfo(name = "wifi_only")
     val wifiOnly: Boolean = true,
     @ColumnInfo(name = "daily_max_count")

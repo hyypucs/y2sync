@@ -21,10 +21,12 @@ data class JobEditUiState(
     val serverId: Long = 0L,
     val remotePath: String = "/",
     val localTreeUri: String = "",
+    val saveToMediaStore: Boolean = true, // 구글포토 연동을 기본값으로 활성화
+    val mediaStoreSubfolder: String = "y2sync",
     val wifiOnly: Boolean = true,
     val dailyMaxCount: String = "0",
     val dailyMaxMobileMb: String = "0",
-    val autoDeleteHours: String = "0",
+    val autoDeleteHours: String = "2", // 구글포토 백업 여유시간 고려 기본 2시간
     val serverName: String = "",
     val serverBaseUrl: String = "https://",
     val serverUsername: String = "",
@@ -61,6 +63,8 @@ class JobEditViewModel @Inject constructor(
                         serverId = job.serverId,
                         remotePath = job.remotePath,
                         localTreeUri = job.localTreeUri,
+                        saveToMediaStore = job.saveToMediaStore,
+                        mediaStoreSubfolder = job.mediaStoreSubfolder,
                         wifiOnly = job.wifiOnly,
                         dailyMaxCount = job.dailyMaxCount.toString(),
                         dailyMaxMobileMb = job.dailyMaxMobileMb.toString(),
@@ -78,6 +82,8 @@ class JobEditViewModel @Inject constructor(
     fun onTitleChange(v: String) { _uiState.value = _uiState.value.copy(title = v) }
     fun onRemotePathChange(v: String) { _uiState.value = _uiState.value.copy(remotePath = v) }
     fun onLocalTreeUriChange(v: String) { _uiState.value = _uiState.value.copy(localTreeUri = v) }
+    fun onSaveToMediaStoreChange(v: Boolean) { _uiState.value = _uiState.value.copy(saveToMediaStore = v) }
+    fun onMediaStoreSubfolderChange(v: String) { _uiState.value = _uiState.value.copy(mediaStoreSubfolder = v) }
     fun onWifiOnlyChange(v: Boolean) { _uiState.value = _uiState.value.copy(wifiOnly = v) }
     fun onDailyMaxCountChange(v: String) { _uiState.value = _uiState.value.copy(dailyMaxCount = v) }
     fun onDailyMaxMobileMbChange(v: String) { _uiState.value = _uiState.value.copy(dailyMaxMobileMb = v) }
@@ -121,6 +127,8 @@ class JobEditViewModel @Inject constructor(
                 title = state.title.ifBlank { "새 미디어 잡" },
                 remotePath = state.remotePath.ifBlank { "/" },
                 localTreeUri = state.localTreeUri,
+                saveToMediaStore = state.saveToMediaStore,
+                mediaStoreSubfolder = state.mediaStoreSubfolder.ifBlank { "y2sync" },
                 wifiOnly = state.wifiOnly,
                 dailyMaxCount = state.dailyMaxCount.toIntOrNull() ?: 0,
                 dailyMaxMobileMb = state.dailyMaxMobileMb.toLongOrNull() ?: 0L,

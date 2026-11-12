@@ -15,6 +15,7 @@ import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
+import com.hyypucs.y2sync.data.mediastore.MediaStoreHelper
 import com.hyypucs.y2sync.data.model.DownloadJobEntity
 import com.hyypucs.y2sync.data.model.DownloadedFileEntity
 import com.hyypucs.y2sync.data.network.WebDavClient
@@ -32,7 +33,8 @@ class DownloadWorker @AssistedInject constructor(
     @Assisted private val appContext: Context,
     @Assisted workerParams: WorkerParameters,
     private val repository: SyncRepository,
-    private val webDavClient: WebDavClient
+    private val webDavClient: WebDavClient,
+    private val mediaStoreHelper: MediaStoreHelper
 ) : CoroutineWorker(appContext, workerParams) {
 
     companion object {
@@ -78,9 +80,12 @@ class DownloadWorker @AssistedInject constructor(
         val server = repository.getServerById(job.serverId) ?: return
         val password = repository.getServerPassword(job.serverId) ?: return
 
-        val localDir = DocumentFile.fromTreeUri(appContext, Uri.parse(job.localTreeUri))
-        if (localDir == null || !localDir.canWrite()) {
-            return
+        var localDir: DocumentFile? = null
+        if (!job.saveToMediaStore) {
+            localDir = DocumentFile.fromTreeUri(appContext, Uri.parse(job.localTreeUri))
+            if (localDir == null || !localDir.canWrite()) {
+                return
+            }
         }
 
         val todayStats = repository.getTodayStats(job.id)
@@ -120,7 +125,12 @@ class DownloadWorker @AssistedInject constructor(
                         return
                     }
 
-                    val success = downloadSingleFile(server.baseUrl, server.username, password, res, localDir, job)
+                    val success = if (job.saveToMediaStore) {
+                        downloadToMediaStore(server.baseUrl, server.username, password, res, job)
+                    } else {
+                        downloadToSaf(server.baseUrl, server.username, password, res, localDir!!, job)
+                    }
+
                     if (success) {
                         currentDownloadedCount++
                         val bytesUsed = if (isCellular) res.contentLength else 0L
@@ -132,7 +142,52 @@ class DownloadWorker @AssistedInject constructor(
         }
     }
 
-    private suspend fun downloadSingleFile(
+    private suspend fun downloadToMediaStore(
+        baseUrl: String,
+        user: String,
+        pass: String,
+        res: WebDavResource,
+        job: DownloadJobEntity
+    ): Boolean {
+        return try {
+            setForeground(createForegroundInfo("구글포토 동기화 폴더로 다운로드: ${res.name}"))
+            val (response, inputStream) = webDavClient.openDownloadStream(baseUrl, res.path, user, pass)
+            response.use {
+                inputStream.use { stream ->
+                    val savedUri = mediaStoreHelper.saveMediaStream(
+                        fileName = res.name,
+                        subFolder = job.mediaStoreSubfolder.ifBlank { "y2sync" },
+                        inputStream = stream
+                    ) ?: return false
+
+                    val expireAt = if (job.autoDeleteHours > 0) {
+                        System.currentTimeMillis() + (job.autoDeleteHours.toLong() * 3600 * 1000)
+                    } else {
+                        0L
+                    }
+
+                    repository.insertDownloadedFile(
+                        DownloadedFileEntity(
+                            jobId = job.id,
+                            remotePath = res.path,
+                            localFileUri = savedUri.toString(),
+                            fileName = res.name,
+                            fileSize = res.contentLength,
+                            isMediaStore = true,
+                            downloadedAt = System.currentTimeMillis(),
+                            expireAt = expireAt,
+                            isDeleted = false
+                        )
+                    )
+                    true
+                }
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private suspend fun downloadToSaf(
         baseUrl: String,
         user: String,
         pass: String,
@@ -141,7 +196,7 @@ class DownloadWorker @AssistedInject constructor(
         job: DownloadJobEntity
     ): Boolean {
         return try {
-            setForeground(createForegroundInfo("다운로드 중: ${res.name}"))
+            setForeground(createForegroundInfo("로컬 다운로드 중: ${res.name}"))
             val tempName = "${res.name}.tmp_${System.currentTimeMillis()}"
             val tempFile = localDir.createFile("application/octet-stream", tempName) ?: return false
 
@@ -174,6 +229,7 @@ class DownloadWorker @AssistedInject constructor(
                     localFileUri = tempFile.uri.toString(),
                     fileName = res.name,
                     fileSize = res.contentLength,
+                    isMediaStore = false,
                     downloadedAt = System.currentTimeMillis(),
                     expireAt = expireAt,
                     isDeleted = false

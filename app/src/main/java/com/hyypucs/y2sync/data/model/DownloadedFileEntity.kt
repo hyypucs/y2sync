@@ -35,6 +35,8 @@ data class DownloadedFileEntity(
     val fileName: String,
     @ColumnInfo(name = "file_size")
     val fileSize: Long,
+    @ColumnInfo(name = "is_mediastore")
+    val isMediaStore: Boolean = false, // MediaStore 파일 여부
     @ColumnInfo(name = "downloaded_at")
     val downloadedAt: Long = System.currentTimeMillis(),
     @ColumnInfo(name = "expire_at")
