@@ -162,7 +162,8 @@ class SyncRepository @Inject constructor(
         jobTitle: String,
         logType: String,
         fileName: String,
-        message: String
+        message: String,
+        remotePath: String = ""
     ): Long {
         return syncLogDao.insertLog(
             SyncLogEntity(
@@ -170,9 +171,30 @@ class SyncRepository @Inject constructor(
                 jobTitle = jobTitle,
                 logType = logType,
                 fileName = fileName,
+                remotePath = remotePath,
                 message = message
             )
         )
+    }
+
+    suspend fun requestRedownload(jobId: Long, remotePath: String, fileName: String) {
+        // 1. 이미 다운로드된 기록에서 삭제하여 스캔/다운로드 방어 해제
+        fileDao.deleteDownloadedFileByRemotePath(remotePath)
+        // 2. 대기 큐에 재등록
+        val task = taskDao.getTaskByRemotePath(remotePath)
+        if (task != null) {
+            taskDao.updateProgress(task.id, 0L, "PENDING")
+        } else {
+            taskDao.insertOrUpdateTask(
+                DownloadTaskEntity(
+                    jobId = jobId,
+                    remotePath = remotePath,
+                    fileName = fileName,
+                    totalBytes = 0L,
+                    status = "PENDING"
+                )
+            )
+        }
     }
 
     suspend fun clearAllLogs() = syncLogDao.clearAllLogs()

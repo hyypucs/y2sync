@@ -50,4 +50,19 @@ class LogViewModel @Inject constructor(
             repository.deleteOldestLogs(count)
         }
     }
+
+    fun redownload(log: SyncLogEntity) {
+        if (log.remotePath.isBlank()) return
+        viewModelScope.launch {
+            repository.requestRedownload(log.jobId, log.remotePath, log.fileName)
+            repository.insertLog(
+                log.jobId,
+                log.jobTitle,
+                "INFO",
+                log.fileName,
+                "사용자가 로그에서 재다운로드를 요청하여 대기 큐에 재등록되었습니다.",
+                remotePath = log.remotePath
+            )
+        }
+    }
 }

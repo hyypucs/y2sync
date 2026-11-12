@@ -136,7 +136,10 @@ fun LogScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(logs, key = { it.id }) { log ->
-                        LogItemCard(log = log)
+                        LogItemCard(
+                            log = log,
+                            onRedownload = { viewModel.redownload(log) }
+                        )
                     }
                 }
             }
@@ -145,7 +148,10 @@ fun LogScreen(
 }
 
 @Composable
-fun LogItemCard(log: SyncLogEntity) {
+fun LogItemCard(
+    log: SyncLogEntity,
+    onRedownload: () -> Unit = {}
+) {
     val sdf = remember { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()) }
     val formattedTime = remember(log.timestamp) { sdf.format(Date(log.timestamp)) }
 
@@ -195,11 +201,26 @@ fun LogItemCard(log: SyncLogEntity) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Text(
-                text = "잡: ${log.jobTitle}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.outline
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "잡: ${log.jobTitle}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.outline
+                )
+                if (log.remotePath.isNotBlank()) {
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = onRedownload,
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                        modifier = Modifier.height(32.dp)
+                    ) {
+                        Text("재다운로드", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
         }
     }
 }

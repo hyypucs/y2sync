@@ -16,6 +16,9 @@ interface DownloadedFileDao {
     @Query("SELECT EXISTS(SELECT 1 FROM downloaded_files WHERE remote_path = :remotePath)")
     suspend fun isFileAlreadyDownloaded(remotePath: String): Boolean
 
+    @Query("DELETE FROM downloaded_files WHERE remote_path = :remotePath")
+    suspend fun deleteDownloadedFileByRemotePath(remotePath: String)
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertFile(file: DownloadedFileEntity): Long
 

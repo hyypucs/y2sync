@@ -157,7 +157,8 @@ class DownloadWorker @AssistedInject constructor(
                     job.title,
                     "DOWNLOAD",
                     res.name,
-                    "이어받기 완료 ($sizeMb MB) [${server.protocol}] -> ${if (job.saveToMediaStore) "구글포토 미디어스토어" else "로컬 폴더"}"
+                    "이어받기 완료 ($sizeMb MB) [${server.protocol}] -> ${if (job.saveToMediaStore) "구글포토 미디어스토어" else "로컬 폴더"}",
+                    remotePath = res.path
                 )
             }
         }
@@ -258,7 +259,8 @@ class DownloadWorker @AssistedInject constructor(
                     job.title,
                     "DOWNLOAD",
                     task.fileName,
-                    "다운로드 완료 ($sizeMb MB) [${server.protocol}] -> ${if (job.saveToMediaStore) "구글포토 미디어스토어" else "로컬 폴더"}"
+                    "다운로드 완료 ($sizeMb MB) [${server.protocol}] -> ${if (job.saveToMediaStore) "구글포토 미디어스토어" else "로컬 폴더"}",
+                    remotePath = task.remotePath
                 )
             }
         }

@@ -24,6 +24,8 @@ data class SyncLogEntity(
     val logType: String, // DOWNLOAD, DELETE, WARNING, ERROR, EMERGENCY_CLEANUP
     @ColumnInfo(name = "file_name")
     val fileName: String,
+    @ColumnInfo(name = "remote_path")
+    val remotePath: String = "",
     @ColumnInfo(name = "message")
     val message: String,
     @ColumnInfo(name = "timestamp")
