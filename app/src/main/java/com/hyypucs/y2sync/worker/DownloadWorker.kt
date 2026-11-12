@@ -17,6 +17,7 @@ import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import com.hyypucs.y2sync.data.mediastore.MediaStoreHelper
 import com.hyypucs.y2sync.data.model.DownloadJobEntity
+import com.hyypucs.y2sync.data.model.DownloadTaskEntity
 import com.hyypucs.y2sync.data.model.DownloadedFileEntity
 import com.hyypucs.y2sync.data.network.WebDavClient
 import com.hyypucs.y2sync.data.network.WebDavResource
@@ -26,7 +27,9 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.InputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.OutputStream
 import java.util.ArrayDeque
 
@@ -61,7 +64,9 @@ class DownloadWorker @AssistedInject constructor(
         createNotificationChannel()
         setForeground(createForegroundInfo("미디어 동기화 준비 중..."))
 
-        val isWifi = isCurrentWifiConnected()
+        // 이전 비정상 종료(강제 종료)로 인해 DOWNLOADING 상태로 남아있던 작업들을 PAUSED로 복구
+        repository.markAllDownloadingAsPaused()
+
         val isCellular = isCurrentCellularConnected()
 
         for (job in activeJobs) {
@@ -76,7 +81,6 @@ class DownloadWorker @AssistedInject constructor(
         }
 
         if (wifiDisconnected) {
-            // Wi-Fi 연결 끊김으로 중단된 경우 WorkManager에 재시도(Retry)를 요청하여 Wi-Fi 복구 시 자동 재개
             Result.retry()
         } else {
             Result.success()
@@ -115,6 +119,22 @@ class DownloadWorker @AssistedInject constructor(
         var currentMobileBytes = todayStats.mobileBytesUsed
         val maxMobileBytes = if (job.dailyMaxMobileMb > 0) job.dailyMaxMobileMb * 1024 * 1024 else Long.MAX_VALUE
 
+        // 1. 강제 종료 등으로 중단되었던 미완료 작업(Unfinished Tasks)부터 최우선 복구하여 이어서 다운로드
+        val unfinishedTasks = repository.getUnfinishedTasksByJob(job.id)
+        for (task in unfinishedTasks) {
+            if (isStopped || wifiDisconnected) break
+
+            val res = WebDavResource(
+                name = task.fileName,
+                path = task.remotePath,
+                isDirectory = false,
+                contentLength = task.totalBytes,
+                lastModified = null
+            )
+            downloadFileWithTaskResume(server.baseUrl, server.username, password, res, localDir, job, task)
+        }
+
+        // 2. 신규 파일 원격 탐색 (BFS)
         val queue = ArrayDeque<String>()
         queue.add(job.remotePath)
 
@@ -167,148 +187,142 @@ class DownloadWorker @AssistedInject constructor(
                         return
                     }
 
-                    val success = if (job.saveToMediaStore) {
-                        downloadToMediaStoreWithResume(server.baseUrl, server.username, password, res, job)
-                    } else {
-                        downloadToSafWithResume(server.baseUrl, server.username, password, res, localDir!!, job)
-                    }
-
-                    if (success) {
-                        currentDownloadedCount++
-                        val bytesUsed = if (isCellular) res.contentLength else 0L
-                        currentMobileBytes += bytesUsed
-                        repository.incrementTodayStats(job.id, 1, bytesUsed)
-                        val sizeMb = String.format("%.2f", res.contentLength / (1024.0 * 1024.0))
-                        repository.insertLog(
-                            job.id,
-                            job.title,
-                            "DOWNLOAD",
-                            res.name,
-                            "다운로드 완료 ($sizeMb MB) -> ${if (job.saveToMediaStore) "구글포토 미디어스토어" else "로컬 폴더"}"
+                    var existingTask = repository.getTaskByRemotePath(res.path)
+                    if (existingTask == null) {
+                        val taskId = repository.saveOrUpdateTask(
+                            DownloadTaskEntity(
+                                jobId = job.id,
+                                remotePath = res.path,
+                                fileName = res.name,
+                                totalBytes = res.contentLength,
+                                status = "PENDING"
+                            )
                         )
+                        existingTask = repository.getTaskByRemotePath(res.path)
                     }
-                }
-            }
-        }
-    }
 
-    private suspend fun downloadToMediaStoreWithResume(
-        baseUrl: String,
-        user: String,
-        pass: String,
-        res: WebDavResource,
-        job: DownloadJobEntity
-    ): Boolean {
-        return try {
-            setForeground(createForegroundInfo("구글포토 폴더 다운로드 중: ${res.name}"))
-            val (response, inputStream) = webDavClient.openDownloadStream(baseUrl, res.path, user, pass, 0L)
-            response.use {
-                inputStream.use { stream ->
-                    val (savedUri, copiedBytes) = mediaStoreHelper.saveMediaStream(
-                        fileName = res.name,
-                        subFolder = job.mediaStoreSubfolder.ifBlank { "y2sync" },
-                        inputStream = stream,
-                        append = false,
-                        onProgress = { currentCopied ->
-                            if (job.wifiOnly && !isCurrentWifiConnected()) {
-                                wifiDisconnected = true
-                                false // 스트림 중단
-                            } else {
-                                !isStopped
-                            }
+                    if (existingTask != null) {
+                        val success = downloadFileWithTaskResume(
+                            server.baseUrl,
+                            server.username,
+                            password,
+                            res,
+                            localDir,
+                            job,
+                            existingTask
+                        )
+                        if (success) {
+                            currentDownloadedCount++
+                            val bytesUsed = if (isCellular) res.contentLength else 0L
+                            currentMobileBytes += bytesUsed
+                            repository.incrementTodayStats(job.id, 1, bytesUsed)
+                            val sizeMb = String.format("%.2f", res.contentLength / (1024.0 * 1024.0))
+                            repository.insertLog(
+                                job.id,
+                                job.title,
+                                "DOWNLOAD",
+                                res.name,
+                                "다운로드 완료 ($sizeMb MB) -> ${if (job.saveToMediaStore) "구글포토 미디어스토어" else "로컬 폴더"}"
+                            )
                         }
-                    )
-
-                    if (wifiDisconnected) {
-                        return false
                     }
-
-                    if (savedUri == null || (res.contentLength > 0 && copiedBytes < res.contentLength)) {
-                        return false
-                    }
-
-                    val expireAt = if (job.autoDeleteHours > 0) {
-                        System.currentTimeMillis() + (job.autoDeleteHours.toLong() * 3600 * 1000)
-                    } else {
-                        0L
-                    }
-
-                    repository.insertDownloadedFile(
-                        DownloadedFileEntity(
-                            jobId = job.id,
-                            remotePath = res.path,
-                            localFileUri = savedUri.toString(),
-                            fileName = res.name,
-                            fileSize = res.contentLength,
-                            isMediaStore = true,
-                            downloadedAt = System.currentTimeMillis(),
-                            expireAt = expireAt,
-                            isDeleted = false
-                        )
-                    )
-                    true
                 }
             }
-        } catch (_: Exception) {
-            false
         }
     }
 
-    private suspend fun downloadToSafWithResume(
+    private suspend fun downloadFileWithTaskResume(
         baseUrl: String,
         user: String,
         pass: String,
         res: WebDavResource,
-        localDir: DocumentFile,
-        job: DownloadJobEntity
+        localDir: DocumentFile?,
+        job: DownloadJobEntity,
+        task: DownloadTaskEntity
     ): Boolean {
         return try {
-            setForeground(createForegroundInfo("로컬 다운로드 중: ${res.name}"))
-            val partName = "${res.name}.part"
-            var partFile = localDir.findFile(partName)
-            var existingLength = partFile?.length() ?: 0L
+            setForeground(createForegroundInfo("다운로드 중 (${task.downloadedBytes * 100 / maxOf(1L, task.totalBytes)}%): ${res.name}"))
+            val cacheDir = File(appContext.filesDir, "sync_temp")
+            if (!cacheDir.exists()) cacheDir.mkdirs()
+            val tempFile = File(cacheDir, "${task.id}_${res.name}.part")
 
-            if (partFile == null) {
-                partFile = localDir.createFile("application/octet-stream", partName) ?: return false
-                existingLength = 0L
-            }
+            val currentDownloaded = if (tempFile.exists()) tempFile.length() else 0L
+            repository.updateTaskProgress(task.id, currentDownloaded, "DOWNLOADING")
 
             val (response, inputStream) = webDavClient.openDownloadStream(
                 baseUrl = baseUrl,
                 remotePath = res.path,
                 username = user,
                 password = pass,
-                bytesDownloaded = existingLength
+                bytesDownloaded = currentDownloaded
             )
 
+            var finished = false
             response.use {
                 inputStream.use { input ->
-                    val outputStream = appContext.contentResolver.openOutputStream(
-                        partFile.uri,
-                        if (existingLength > 0L) "wa" else "w"
-                    ) ?: return false
-
-                    outputStream.use { output ->
+                    val output = FileOutputStream(tempFile, currentDownloaded > 0L)
+                    output.use { out ->
                         val buffer = ByteArray(8192)
                         var bytesRead: Int
+                        var writtenSinceUpdate = 0L
+
                         while (input.read(buffer).also { bytesRead = it } != -1) {
                             if (job.wifiOnly && !isCurrentWifiConnected()) {
                                 wifiDisconnected = true
-                                output.flush()
+                                repository.updateTaskProgress(task.id, tempFile.length(), "PAUSED")
+                                out.flush()
                                 return false
                             }
                             if (isStopped) {
-                                output.flush()
+                                repository.updateTaskProgress(task.id, tempFile.length(), "PAUSED")
+                                out.flush()
                                 return false
                             }
-                            output.write(buffer, 0, bytesRead)
+
+                            out.write(buffer, 0, bytesRead)
+                            writtenSinceUpdate += bytesRead
+
+                            // 128KB마다 DB에 진행 상태 체크포인트 저장 (강제 종료 대비)
+                            if (writtenSinceUpdate >= 128 * 1024) {
+                                repository.updateTaskProgress(task.id, tempFile.length(), "DOWNLOADING")
+                                writtenSinceUpdate = 0L
+                            }
                         }
-                        output.flush()
+                        out.flush()
+                        finished = true
                     }
                 }
             }
 
-            partFile.renameTo(res.name)
+            if (!finished) {
+                repository.updateTaskProgress(task.id, tempFile.length(), "PAUSED")
+                return false
+            }
+
+            // 다운로드 완료 시 최종 목적지(MediaStore 또는 SAF)로 이전
+            val finalUriString = if (job.saveToMediaStore) {
+                FileInputStream(tempFile).use { fis ->
+                    val (savedUri, _) = mediaStoreHelper.saveMediaStream(
+                        fileName = res.name,
+                        subFolder = job.mediaStoreSubfolder.ifBlank { "y2sync" },
+                        inputStream = fis
+                    )
+                    savedUri?.toString()
+                }
+            } else {
+                localDir?.let { dir ->
+                    val finalFile = dir.createFile("application/octet-stream", res.name)
+                    finalFile?.let { ff ->
+                        appContext.contentResolver.openOutputStream(ff.uri)?.use { fos ->
+                            FileInputStream(tempFile).use { fis -> fis.copyTo(fos) }
+                        }
+                        ff.uri.toString()
+                    }
+                }
+            } ?: return false
+
+            tempFile.delete()
+            repository.deleteTask(task.id)
 
             val expireAt = if (job.autoDeleteHours > 0) {
                 System.currentTimeMillis() + (job.autoDeleteHours.toLong() * 3600 * 1000)
@@ -320,10 +334,10 @@ class DownloadWorker @AssistedInject constructor(
                 DownloadedFileEntity(
                     jobId = job.id,
                     remotePath = res.path,
-                    localFileUri = partFile.uri.toString(),
+                    localFileUri = finalUriString,
                     fileName = res.name,
                     fileSize = res.contentLength,
-                    isMediaStore = false,
+                    isMediaStore = job.saveToMediaStore,
                     downloadedAt = System.currentTimeMillis(),
                     expireAt = expireAt,
                     isDeleted = false
@@ -331,6 +345,7 @@ class DownloadWorker @AssistedInject constructor(
             )
             true
         } catch (_: Exception) {
+            repository.updateTaskProgress(task.id, task.downloadedBytes, "PAUSED")
             false
         }
     }

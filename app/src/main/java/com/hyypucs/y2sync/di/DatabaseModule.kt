@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import com.hyypucs.y2sync.data.dao.DailyJobStatsDao
 import com.hyypucs.y2sync.data.dao.DownloadJobDao
+import com.hyypucs.y2sync.data.dao.DownloadTaskDao
 import com.hyypucs.y2sync.data.dao.DownloadedFileDao
 import com.hyypucs.y2sync.data.dao.SyncLogDao
 import com.hyypucs.y2sync.data.dao.WebDavServerDao
@@ -43,4 +44,7 @@ object DatabaseModule {
 
     @Provides
     fun provideSyncLogDao(db: AppDatabase): SyncLogDao = db.syncLogDao()
+
+    @Provides
+    fun provideDownloadTaskDao(db: AppDatabase): DownloadTaskDao = db.downloadTaskDao()
 }

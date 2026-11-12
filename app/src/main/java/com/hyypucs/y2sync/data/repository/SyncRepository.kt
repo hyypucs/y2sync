@@ -2,12 +2,14 @@ package com.hyypucs.y2sync.data.repository
 
 import com.hyypucs.y2sync.data.dao.DailyJobStatsDao
 import com.hyypucs.y2sync.data.dao.DownloadJobDao
+import com.hyypucs.y2sync.data.dao.DownloadTaskDao
 import com.hyypucs.y2sync.data.dao.DownloadedFileDao
 import com.hyypucs.y2sync.data.dao.SyncLogDao
 import com.hyypucs.y2sync.data.dao.TodayTotalStats
 import com.hyypucs.y2sync.data.dao.WebDavServerDao
 import com.hyypucs.y2sync.data.model.DailyJobStatsEntity
 import com.hyypucs.y2sync.data.model.DownloadJobEntity
+import com.hyypucs.y2sync.data.model.DownloadTaskEntity
 import com.hyypucs.y2sync.data.model.DownloadedFileEntity
 import com.hyypucs.y2sync.data.model.SyncLogEntity
 import com.hyypucs.y2sync.data.model.WebDavServerEntity
@@ -26,6 +28,7 @@ class SyncRepository @Inject constructor(
     private val fileDao: DownloadedFileDao,
     private val statsDao: DailyJobStatsDao,
     private val syncLogDao: SyncLogDao,
+    private val taskDao: DownloadTaskDao,
     private val securityStorage: SecurityStorage
 ) {
     // Servers
@@ -81,6 +84,30 @@ class SyncRepository @Inject constructor(
         fileDao.getPendingDeletionCountFlow(jobId, currentTime)
 
     suspend fun markFileAsDeleted(id: Long) = fileDao.markAsDeleted(id)
+
+    // Download Tasks (이어받기 체크포인트 관리)
+    suspend fun getTaskByRemotePath(remotePath: String): DownloadTaskEntity? =
+        taskDao.getTaskByRemotePath(remotePath)
+
+    suspend fun getUnfinishedTasksByJob(jobId: Long): List<DownloadTaskEntity> =
+        taskDao.getUnfinishedTasksByJob(jobId)
+
+    suspend fun getAllUnfinishedTasks(): List<DownloadTaskEntity> =
+        taskDao.getAllUnfinishedTasks()
+
+    fun getActiveDownloadingTasksFlow(): Flow<List<DownloadTaskEntity>> =
+        taskDao.getActiveDownloadingTasksFlow()
+
+    suspend fun saveOrUpdateTask(task: DownloadTaskEntity): Long =
+        taskDao.insertOrUpdateTask(task)
+
+    suspend fun updateTaskProgress(id: Long, downloadedBytes: Long, status: String) =
+        taskDao.updateProgress(id, downloadedBytes, status)
+
+    suspend fun markAllDownloadingAsPaused() =
+        taskDao.markAllDownloadingAsPaused()
+
+    suspend fun deleteTask(id: Long) = taskDao.deleteTask(id)
 
     // Daily Stats
     private fun getTodayDateString(): String {
