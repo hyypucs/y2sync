@@ -30,7 +30,7 @@ data class DownloadJobEntity(
     @ColumnInfo(name = "local_tree_uri")
     val localTreeUri: String,
     @ColumnInfo(name = "save_to_mediastore")
-    val saveToMediaStore: Boolean = false, // 구글포토 백업 연동용 MediaStore(Pictures/y2sync) 저장 모드
+    val saveToMediaStore: Boolean = false, // 구글포토 백업 연동용 MediaStore 저장 모드
     @ColumnInfo(name = "mediastore_subfolder")
     val mediaStoreSubfolder: String = "y2sync", // Pictures 하위 디렉토리명
     @ColumnInfo(name = "wifi_only")
@@ -39,6 +39,8 @@ data class DownloadJobEntity(
     val dailyMaxCount: Int = 0, // 0 = 무제한
     @ColumnInfo(name = "daily_max_mobile_mb")
     val dailyMaxMobileMb: Long = 0, // 0 = 무제한
+    @ColumnInfo(name = "min_free_storage_mb")
+    val minFreeStorageMb: Long = 1024L, // 기기 최소 보장 잔여 용량 (기본 1024MB = 1GB)
     @ColumnInfo(name = "auto_delete_hours")
     val autoDeleteHours: Int = 0, // 0 = 삭제 안함
     @ColumnInfo(name = "is_active")

@@ -21,6 +21,7 @@ import com.hyypucs.y2sync.data.model.DownloadedFileEntity
 import com.hyypucs.y2sync.data.network.WebDavClient
 import com.hyypucs.y2sync.data.network.WebDavResource
 import com.hyypucs.y2sync.data.repository.SyncRepository
+import com.hyypucs.y2sync.data.storage.StorageSafetyManager
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.Dispatchers
@@ -34,7 +35,8 @@ class DownloadWorker @AssistedInject constructor(
     @Assisted workerParams: WorkerParameters,
     private val repository: SyncRepository,
     private val webDavClient: WebDavClient,
-    private val mediaStoreHelper: MediaStoreHelper
+    private val mediaStoreHelper: MediaStoreHelper,
+    private val storageSafetyManager: StorageSafetyManager
 ) : CoroutineWorker(appContext, workerParams) {
 
     companion object {
@@ -117,10 +119,18 @@ class DownloadWorker @AssistedInject constructor(
                     if (!isSupportedMediaFile(res.name)) continue
                     if (repository.isFileAlreadyDownloaded(res.path)) continue
 
+                    // [안전장치 1] 기기 저장공간 안전 마진 검증 (저장소 부족 시 다운로드 즉시 중단)
+                    if (!storageSafetyManager.hasSafeStorageMargin(res.contentLength, job.minFreeStorageMb)) {
+                        notifyStorageLow(job.title, storageSafetyManager.getAvailableStorageMb(), job.minFreeStorageMb)
+                        return
+                    }
+
+                    // [안전장치 2] 일일 최대 다운로드 개수 초과 방지
                     if (job.dailyMaxCount > 0 && currentDownloadedCount >= job.dailyMaxCount) {
                         return
                     }
 
+                    // [안전장치 3] 모바일 데이터 사용량 초과 방지
                     if (isCellular && (currentMobileBytes + res.contentLength > maxMobileBytes)) {
                         return
                     }
@@ -244,6 +254,17 @@ class DownloadWorker @AssistedInject constructor(
     private fun isSupportedMediaFile(fileName: String): Boolean {
         val ext = fileName.substringAfterLast('.', "").lowercase()
         return SUPPORTED_EXTENSIONS.contains(ext)
+    }
+
+    private fun notifyStorageLow(jobTitle: String, currentFreeMb: Long, requiredMarginMb: Long) {
+        val manager = appContext.getSystemService(NotificationManager::class.java)
+        val notif = NotificationCompat.Builder(appContext, CHANNEL_ID)
+            .setContentTitle("y2sync: 저장공간 부족으로 다운로드 일시 중단")
+            .setContentText("[$jobTitle] 남은 공간: ${currentFreeMb}MB (최소 유지 기준: ${requiredMarginMb}MB)")
+            .setSmallIcon(android.R.drawable.stat_sys_warning)
+            .setAutoCancel(true)
+            .build()
+        manager?.notify(1002, notif)
     }
 
     private fun createForegroundInfo(content: String): ForegroundInfo {

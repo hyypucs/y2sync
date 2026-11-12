@@ -7,6 +7,7 @@ import com.hyypucs.y2sync.data.model.DownloadJobEntity
 import com.hyypucs.y2sync.data.model.WebDavServerEntity
 import com.hyypucs.y2sync.data.network.WebDavClient
 import com.hyypucs.y2sync.data.repository.SyncRepository
+import com.hyypucs.y2sync.data.storage.StorageSafetyManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -26,6 +27,7 @@ data class JobEditUiState(
     val wifiOnly: Boolean = true,
     val dailyMaxCount: String = "0",
     val dailyMaxMobileMb: String = "0",
+    val minFreeStorageMb: String = "1024", // 최소 잔여 용량 안전장치 (기본 1GB)
     val autoDeleteHours: String = "2", // 구글포토 백업 여유시간 고려 기본 2시간
     val serverName: String = "",
     val serverBaseUrl: String = "https://",
@@ -33,6 +35,7 @@ data class JobEditUiState(
     val serverPassword: String = "",
     val isTestingConnection: Boolean = false,
     val connectionTestResult: String? = null,
+    val currentDeviceFreeMb: Long = 0L,
     val isSaved: Boolean = false
 )
 
@@ -40,7 +43,8 @@ data class JobEditUiState(
 class JobEditViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val repository: SyncRepository,
-    private val webDavClient: WebDavClient
+    private val webDavClient: WebDavClient,
+    private val storageSafetyManager: StorageSafetyManager
 ) : ViewModel() {
 
     private val jobId: Long = savedStateHandle.get<Long>("jobId") ?: -1L
@@ -52,6 +56,9 @@ class JobEditViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     init {
+        val freeMb = storageSafetyManager.getAvailableStorageMb()
+        _uiState.value = _uiState.value.copy(currentDeviceFreeMb = freeMb)
+
         if (jobId > 0) {
             viewModelScope.launch {
                 val job = repository.getJobById(jobId)
@@ -68,6 +75,7 @@ class JobEditViewModel @Inject constructor(
                         wifiOnly = job.wifiOnly,
                         dailyMaxCount = job.dailyMaxCount.toString(),
                         dailyMaxMobileMb = job.dailyMaxMobileMb.toString(),
+                        minFreeStorageMb = job.minFreeStorageMb.toString(),
                         autoDeleteHours = job.autoDeleteHours.toString(),
                         serverName = server?.name.orEmpty(),
                         serverBaseUrl = server?.baseUrl ?: "https://",
@@ -87,6 +95,7 @@ class JobEditViewModel @Inject constructor(
     fun onWifiOnlyChange(v: Boolean) { _uiState.value = _uiState.value.copy(wifiOnly = v) }
     fun onDailyMaxCountChange(v: String) { _uiState.value = _uiState.value.copy(dailyMaxCount = v) }
     fun onDailyMaxMobileMbChange(v: String) { _uiState.value = _uiState.value.copy(dailyMaxMobileMb = v) }
+    fun onMinFreeStorageMbChange(v: String) { _uiState.value = _uiState.value.copy(minFreeStorageMb = v) }
     fun onAutoDeleteHoursChange(v: String) { _uiState.value = _uiState.value.copy(autoDeleteHours = v) }
 
     fun onServerNameChange(v: String) { _uiState.value = _uiState.value.copy(serverName = v) }
@@ -132,6 +141,7 @@ class JobEditViewModel @Inject constructor(
                 wifiOnly = state.wifiOnly,
                 dailyMaxCount = state.dailyMaxCount.toIntOrNull() ?: 0,
                 dailyMaxMobileMb = state.dailyMaxMobileMb.toLongOrNull() ?: 0L,
+                minFreeStorageMb = state.minFreeStorageMb.toLongOrNull() ?: 1024L,
                 autoDeleteHours = state.autoDeleteHours.toIntOrNull() ?: 0,
                 isActive = true
             )

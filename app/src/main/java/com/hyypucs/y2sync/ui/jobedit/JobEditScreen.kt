@@ -56,7 +56,6 @@ fun JobEditScreen(
         }
     }
 
-    // SAF 디렉토리 피커 런처 (지속 권한 유지)
     val directoryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
     ) { uri: Uri? ->
@@ -142,7 +141,6 @@ fun JobEditScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // 구글포토 연동 모드 스위치
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                 modifier = Modifier.fillMaxWidth()
@@ -194,7 +192,24 @@ fun JobEditScreen(
             }
 
             Spacer(modifier = Modifier.height(4.dp))
-            Text("제약조건 및 자동 삭제 정책", style = MaterialTheme.typography.titleMedium)
+            Text("기기 저장공간 안전장치", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "현재 기기 사용 가능 여유 공간: ${state.currentDeviceFreeMb} MB",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+
+            OutlinedTextField(
+                value = state.minFreeStorageMb,
+                onValueChange = { viewModel.onMinFreeStorageMbChange(it) },
+                label = { Text("최소 보장 잔여 용량 (MB 단위, 기본: 1024MB = 1GB)") },
+                supportingText = { Text("기기 남은 공간이 이 수치 이하로 떨어지면 다운로드를 자동 차단합니다.") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(4.dp))
+            Text("다운로드 제약 및 삭제 정책", style = MaterialTheme.typography.titleMedium)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
