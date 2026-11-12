@@ -5,7 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hyypucs.y2sync.data.model.DownloadJobEntity
 import com.hyypucs.y2sync.data.model.WebDavServerEntity
-import com.hyypucs.y2sync.data.network.WebDavClient
+import com.hyypucs.y2sync.data.network.RemoteStorageManager
 import com.hyypucs.y2sync.data.repository.SyncRepository
 import com.hyypucs.y2sync.data.storage.StorageSafetyManager
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -30,7 +30,9 @@ data class JobEditUiState(
     val minFreeStorageMb: String = "1024",
     val autoDeleteHours: String = "2",
     val serverName: String = "",
+    val serverProtocol: String = "WEBDAV", // WEBDAV, SMB, FTP, SFTP
     val serverBaseUrl: String = "https://",
+    val serverPort: String = "0",
     val serverRootPath: String = "/",
     val serverUsername: String = "",
     val serverPassword: String = "",
@@ -38,7 +40,7 @@ data class JobEditUiState(
     val connectionTestResult: String? = null,
     val currentDeviceFreeMb: Long = 0L,
     val isSaved: Boolean = false,
-    val showWebDavPicker: Boolean = false,
+    val showRemotePicker: Boolean = false,
     val showLocalPicker: Boolean = false
 )
 
@@ -46,7 +48,7 @@ data class JobEditUiState(
 class JobEditViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val repository: SyncRepository,
-    val webDavClient: WebDavClient,
+    val remoteStorageManager: RemoteStorageManager,
     private val storageSafetyManager: StorageSafetyManager
 ) : ViewModel() {
 
@@ -81,7 +83,9 @@ class JobEditViewModel @Inject constructor(
                         minFreeStorageMb = job.minFreeStorageMb.toString(),
                         autoDeleteHours = job.autoDeleteHours.toString(),
                         serverName = server?.name.orEmpty(),
+                        serverProtocol = server?.protocol ?: "WEBDAV",
                         serverBaseUrl = server?.baseUrl ?: "https://",
+                        serverPort = server?.port?.toString() ?: "0",
                         serverRootPath = server?.rootPath ?: "/",
                         serverUsername = server?.username.orEmpty(),
                         serverPassword = pwd
@@ -103,24 +107,58 @@ class JobEditViewModel @Inject constructor(
     fun onAutoDeleteHoursChange(v: String) { _uiState.value = _uiState.value.copy(autoDeleteHours = v) }
 
     fun onServerNameChange(v: String) { _uiState.value = _uiState.value.copy(serverName = v) }
+    fun onServerProtocolChange(v: String) {
+        val defaultUrl = when (v) {
+            "SMB" -> "smb://"
+            "FTP" -> "ftp://"
+            "SFTP" -> "sftp://"
+            else -> "https://"
+        }
+        val defaultPort = when (v) {
+            "SMB" -> "445"
+            "FTP" -> "21"
+            "SFTP" -> "22"
+            else -> "0"
+        }
+        val defaultRoot = when (v) {
+            "SMB" -> "share"
+            else -> "/"
+        }
+        _uiState.value = _uiState.value.copy(
+            serverProtocol = v,
+            serverBaseUrl = defaultUrl,
+            serverPort = defaultPort,
+            serverRootPath = defaultRoot
+        )
+    }
     fun onServerBaseUrlChange(v: String) { _uiState.value = _uiState.value.copy(serverBaseUrl = v) }
+    fun onServerPortChange(v: String) { _uiState.value = _uiState.value.copy(serverPort = v) }
     fun onServerRootPathChange(v: String) { _uiState.value = _uiState.value.copy(serverRootPath = v) }
     fun onServerUsernameChange(v: String) { _uiState.value = _uiState.value.copy(serverUsername = v) }
     fun onServerPasswordChange(v: String) { _uiState.value = _uiState.value.copy(serverPassword = v) }
 
-    fun setShowWebDavPicker(show: Boolean) { _uiState.value = _uiState.value.copy(showWebDavPicker = show) }
+    fun setShowRemotePicker(show: Boolean) { _uiState.value = _uiState.value.copy(showRemotePicker = show) }
     fun setShowLocalPicker(show: Boolean) { _uiState.value = _uiState.value.copy(showLocalPicker = show) }
+
+    fun getTransientServerEntity(): WebDavServerEntity {
+        val state = _uiState.value
+        return WebDavServerEntity(
+            id = state.serverId,
+            name = state.serverName.ifBlank { "${state.serverProtocol} 서버" },
+            protocol = state.serverProtocol,
+            baseUrl = state.serverBaseUrl,
+            port = state.serverPort.toIntOrNull() ?: 0,
+            rootPath = state.serverRootPath.ifBlank { "/" },
+            username = state.serverUsername
+        )
+    }
 
     fun testConnection() {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isTestingConnection = true, connectionTestResult = null)
+            val server = getTransientServerEntity()
             val state = _uiState.value
-            val res = webDavClient.testConnection(
-                baseUrl = state.serverBaseUrl,
-                rootPath = state.serverRootPath.ifBlank { "/" },
-                username = state.serverUsername,
-                password = state.serverPassword
-            )
+            val res = remoteStorageManager.testConnection(server, state.serverPassword)
             _uiState.value = _uiState.value.copy(
                 isTestingConnection = false,
                 connectionTestResult = if (res.isSuccess) "연결 성공!" else "연결 실패: ${res.exceptionOrNull()?.message}"
@@ -131,13 +169,7 @@ class JobEditViewModel @Inject constructor(
     fun saveJob() {
         viewModelScope.launch {
             val state = _uiState.value
-            val server = WebDavServerEntity(
-                id = state.serverId,
-                name = state.serverName.ifBlank { "기본 WebDAV 서버" },
-                baseUrl = state.serverBaseUrl,
-                rootPath = state.serverRootPath.ifBlank { "/" },
-                username = state.serverUsername
-            )
+            val server = getTransientServerEntity()
             val serverId = repository.saveServer(server, state.serverPassword)
 
             val job = DownloadJobEntity(

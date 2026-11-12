@@ -1,5 +1,6 @@
 package com.hyypucs.y2sync.data.network
 
+import com.hyypucs.y2sync.data.model.WebDavServerEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Credentials
@@ -7,13 +8,14 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import java.io.Closeable
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class WebDavClient @Inject constructor() {
+class WebDavClient @Inject constructor() : RemoteStorageClient {
 
     private val okHttpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
@@ -32,13 +34,13 @@ class WebDavClient @Inject constructor() {
         </D:propfind>
     """.trimIndent()
 
-    suspend fun testConnection(baseUrl: String, rootPath: String, username: String, password: String): Result<Boolean> {
+    override suspend fun testConnection(server: WebDavServerEntity, password: String): Result<Boolean> {
         return withContext(Dispatchers.IO) {
             try {
-                val fullUrl = buildFullUrl(baseUrl, rootPath)
+                val fullUrl = buildFullUrl(server.baseUrl, server.rootPath)
                 val request = Request.Builder()
                     .url(fullUrl)
-                    .header("Authorization", Credentials.basic(username, password))
+                    .header("Authorization", Credentials.basic(server.username, password))
                     .header("Depth", "0")
                     .method("PROPFIND", propFindXmlBody.toRequestBody(null))
                     .build()
@@ -56,19 +58,18 @@ class WebDavClient @Inject constructor() {
         }
     }
 
-    suspend fun listResources(
-        baseUrl: String,
+    override suspend fun listResources(
+        server: WebDavServerEntity,
         remotePath: String,
-        username: String,
         password: String,
-        depth: String = "1"
+        depth: String
     ): Result<List<WebDavResource>> {
         return withContext(Dispatchers.IO) {
             try {
-                val fullUrl = buildFullUrl(baseUrl, remotePath)
+                val fullUrl = buildFullUrl(server.baseUrl, remotePath)
                 val request = Request.Builder()
                     .url(fullUrl)
-                    .header("Authorization", Credentials.basic(username, password))
+                    .header("Authorization", Credentials.basic(server.username, password))
                     .header("Depth", depth)
                     .method("PROPFIND", propFindXmlBody.toRequestBody(null))
                     .build()
@@ -88,21 +89,16 @@ class WebDavClient @Inject constructor() {
         }
     }
 
-    /**
-     * HTTP Range 헤더를 지원하여 이어받기(Resume)가 가능한 다운로드 스트림을 오픈합니다.
-     * @param bytesDownloaded 이미 다운로드받은 바이트 수 (0 이상이면 bytes=bytesDownloaded- 요청)
-     */
-    fun openDownloadStream(
-        baseUrl: String,
+    override fun openDownloadStream(
+        server: WebDavServerEntity,
         remotePath: String,
-        username: String,
         password: String,
-        bytesDownloaded: Long = 0L
-    ): Pair<Response, InputStream> {
-        val fullUrl = buildFullUrl(baseUrl, remotePath)
+        bytesDownloaded: Long
+    ): Pair<Closeable, InputStream> {
+        val fullUrl = buildFullUrl(server.baseUrl, remotePath)
         val requestBuilder = Request.Builder()
             .url(fullUrl)
-            .header("Authorization", Credentials.basic(username, password))
+            .header("Authorization", Credentials.basic(server.username, password))
             .get()
 
         if (bytesDownloaded > 0L) {
@@ -110,7 +106,6 @@ class WebDavClient @Inject constructor() {
         }
 
         val response = okHttpClient.newCall(requestBuilder.build()).execute()
-        // 200 OK (전체) 또는 206 Partial Content (이어받기) 확인
         if (!response.isSuccessful && response.code != 206) {
             response.close()
             throw IllegalStateException("Failed to download: HTTP ${response.code}")
@@ -119,7 +114,7 @@ class WebDavClient @Inject constructor() {
         return Pair(response, body.byteStream())
     }
 
-    fun buildFullUrl(baseUrl: String, path: String): String {
+    private fun buildFullUrl(baseUrl: String, path: String): String {
         val base = baseUrl.trimEnd('/')
         val rel = if (path.startsWith("/")) path else "/$path"
         return "$base$rel"

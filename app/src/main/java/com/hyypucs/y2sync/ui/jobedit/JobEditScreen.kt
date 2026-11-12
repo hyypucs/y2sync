@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,6 +25,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,7 +45,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.hyypucs.y2sync.ui.components.LocalDirectoryPickerDialog
-import com.hyypucs.y2sync.ui.components.WebDavDirectoryPickerDialog
+import com.hyypucs.y2sync.ui.components.RemoteDirectoryPickerDialog
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -60,15 +62,13 @@ fun JobEditScreen(
         }
     }
 
-    if (state.showWebDavPicker) {
-        WebDavDirectoryPickerDialog(
-            baseUrl = state.serverBaseUrl,
-            rootPath = state.serverRootPath,
+    if (state.showRemotePicker) {
+        RemoteDirectoryPickerDialog(
+            server = viewModel.getTransientServerEntity(),
             initialPath = state.remotePath,
-            username = state.serverUsername,
             password = state.serverPassword,
-            webDavClient = viewModel.webDavClient,
-            onDismiss = { viewModel.setShowWebDavPicker(false) },
+            remoteStorageManager = viewModel.remoteStorageManager,
+            onDismiss = { viewModel.setShowRemotePicker(false) },
             onSelectDirectory = { selectedPath ->
                 viewModel.onRemotePathChange(selectedPath)
             }
@@ -119,28 +119,64 @@ fun JobEditScreen(
             OutlinedTextField(
                 value = state.title,
                 onValueChange = { viewModel.onTitleChange(it) },
-                label = { Text("잡 이름 (예: 블랙박스 영상 수집)") },
+                label = { Text("잡 이름 (예: NAS 영상 백업 수집)") },
                 modifier = Modifier.fillMaxWidth()
             )
 
             Spacer(modifier = Modifier.height(4.dp))
-            Text("WebDAV 서버 접속 정보", style = MaterialTheme.typography.titleMedium)
-            OutlinedTextField(
-                value = state.serverBaseUrl,
-                onValueChange = { viewModel.onServerBaseUrlChange(it) },
-                label = { Text("서버 호스트/URL (예: https://dav.example.com:5006)") },
-                modifier = Modifier.fillMaxWidth()
-            )
+            Text("원격 서버 및 프로토콜 선택", style = MaterialTheme.typography.titleMedium)
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf("WEBDAV", "SMB", "FTP", "SFTP").forEach { proto ->
+                    FilterChip(
+                        selected = state.serverProtocol == proto,
+                        onClick = { viewModel.onServerProtocolChange(proto) },
+                        label = { Text(proto) }
+                    )
+                }
+            }
+
+            Row(modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = state.serverBaseUrl,
+                    onValueChange = { viewModel.onServerBaseUrlChange(it) },
+                    label = { Text(if (state.serverProtocol == "SMB") "호스트/IP (예: 192.168.1.100)" else "서버 URL/호스트") },
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                OutlinedTextField(
+                    value = state.serverPort,
+                    onValueChange = { viewModel.onServerPortChange(it) },
+                    label = { Text("포트 (0=기본)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.width(110.dp)
+                )
+            }
+
             OutlinedTextField(
                 value = state.serverRootPath,
                 onValueChange = { viewModel.onServerRootPathChange(it) },
-                label = { Text("WebDAV 루트 경로 (예: /remote.php/webdav 또는 /)") },
+                label = {
+                    Text(
+                        when (state.serverProtocol) {
+                            "SMB" -> "공유 폴더명 (Share Name, 예: video 또는 public)"
+                            "WEBDAV" -> "루트 경로 (예: /remote.php/webdav 또는 /)"
+                            else -> "루트 경로 (예: /)"
+                        }
+                    )
+                },
                 modifier = Modifier.fillMaxWidth()
             )
+
             OutlinedTextField(
                 value = state.serverUsername,
                 onValueChange = { viewModel.onServerUsernameChange(it) },
-                label = { Text("아이디 / 사용자명") },
+                label = { Text("아이디 / 계정명") },
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
@@ -156,7 +192,7 @@ fun JobEditScreen(
                     onClick = { viewModel.testConnection() },
                     enabled = !state.isTestingConnection
                 ) {
-                    Text(if (state.isTestingConnection) "연결 확인 중..." else "서버 연결 테스트")
+                    Text(if (state.isTestingConnection) "연결 확인 중..." else "${state.serverProtocol} 연결 테스트")
                 }
                 state.connectionTestResult?.let {
                     Text(
@@ -182,7 +218,7 @@ fun JobEditScreen(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 OutlinedButton(
-                    onClick = { viewModel.setShowWebDavPicker(true) },
+                    onClick = { viewModel.setShowRemotePicker(true) },
                     modifier = Modifier.height(56.dp)
                 ) {
                     Icon(Icons.Default.Folder, contentDescription = null)

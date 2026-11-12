@@ -19,7 +19,8 @@ import com.hyypucs.y2sync.data.mediastore.MediaStoreHelper
 import com.hyypucs.y2sync.data.model.DownloadJobEntity
 import com.hyypucs.y2sync.data.model.DownloadTaskEntity
 import com.hyypucs.y2sync.data.model.DownloadedFileEntity
-import com.hyypucs.y2sync.data.network.WebDavClient
+import com.hyypucs.y2sync.data.model.WebDavServerEntity
+import com.hyypucs.y2sync.data.network.RemoteStorageManager
 import com.hyypucs.y2sync.data.network.WebDavResource
 import com.hyypucs.y2sync.data.repository.SyncRepository
 import com.hyypucs.y2sync.data.storage.StorageSafetyManager
@@ -30,7 +31,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.io.OutputStream
 import java.util.ArrayDeque
 
 @HiltWorker
@@ -38,7 +38,7 @@ class DownloadWorker @AssistedInject constructor(
     @Assisted private val appContext: Context,
     @Assisted workerParams: WorkerParameters,
     private val repository: SyncRepository,
-    private val webDavClient: WebDavClient,
+    private val remoteStorageManager: RemoteStorageManager,
     private val mediaStoreHelper: MediaStoreHelper,
     private val storageSafetyManager: StorageSafetyManager
 ) : CoroutineWorker(appContext, workerParams) {
@@ -64,7 +64,6 @@ class DownloadWorker @AssistedInject constructor(
         createNotificationChannel()
         setForeground(createForegroundInfo("미디어 동기화 준비 중..."))
 
-        // 이전 비정상 종료(강제 종료)로 인해 DOWNLOADING 상태로 남아있던 작업들을 PAUSED로 복구
         repository.markAllDownloadingAsPaused()
 
         val isCellular = isCurrentCellularConnected()
@@ -119,7 +118,6 @@ class DownloadWorker @AssistedInject constructor(
         var currentMobileBytes = todayStats.mobileBytesUsed
         val maxMobileBytes = if (job.dailyMaxMobileMb > 0) job.dailyMaxMobileMb * 1024 * 1024 else Long.MAX_VALUE
 
-        // 1. 강제 종료 등으로 중단되었던 미완료 작업(Unfinished Tasks)부터 최우선 복구하여 이어서 다운로드
         val unfinishedTasks = repository.getUnfinishedTasksByJob(job.id)
         for (task in unfinishedTasks) {
             if (isStopped || wifiDisconnected) break
@@ -131,21 +129,15 @@ class DownloadWorker @AssistedInject constructor(
                 contentLength = task.totalBytes,
                 lastModified = null
             )
-            downloadFileWithTaskResume(server.baseUrl, server.username, password, res, localDir, job, task)
+            downloadFileWithTaskResume(server, password, res, localDir, job, task)
         }
 
-        // 2. 신규 파일 원격 탐색 (BFS)
         val queue = ArrayDeque<String>()
         queue.add(job.remotePath)
 
         while (queue.isNotEmpty() && !isStopped && !wifiDisconnected) {
             val currentPath = queue.poll() ?: break
-            val listResult = webDavClient.listResources(
-                baseUrl = server.baseUrl,
-                remotePath = currentPath,
-                username = server.username,
-                password = password
-            )
+            val listResult = remoteStorageManager.listResources(server, currentPath, password)
 
             if (listResult.isFailure) continue
             val resources = listResult.getOrNull().orEmpty()
@@ -189,7 +181,7 @@ class DownloadWorker @AssistedInject constructor(
 
                     var existingTask = repository.getTaskByRemotePath(res.path)
                     if (existingTask == null) {
-                        val taskId = repository.saveOrUpdateTask(
+                        repository.saveOrUpdateTask(
                             DownloadTaskEntity(
                                 jobId = job.id,
                                 remotePath = res.path,
@@ -203,8 +195,7 @@ class DownloadWorker @AssistedInject constructor(
 
                     if (existingTask != null) {
                         val success = downloadFileWithTaskResume(
-                            server.baseUrl,
-                            server.username,
+                            server,
                             password,
                             res,
                             localDir,
@@ -222,7 +213,7 @@ class DownloadWorker @AssistedInject constructor(
                                 job.title,
                                 "DOWNLOAD",
                                 res.name,
-                                "다운로드 완료 ($sizeMb MB) -> ${if (job.saveToMediaStore) "구글포토 미디어스토어" else "로컬 폴더"}"
+                                "다운로드 완료 ($sizeMb MB) [${server.protocol}] -> ${if (job.saveToMediaStore) "구글포토 미디어스토어" else "로컬 폴더"}"
                             )
                         }
                     }
@@ -232,8 +223,7 @@ class DownloadWorker @AssistedInject constructor(
     }
 
     private suspend fun downloadFileWithTaskResume(
-        baseUrl: String,
-        user: String,
+        server: WebDavServerEntity,
         pass: String,
         res: WebDavResource,
         localDir: DocumentFile?,
@@ -241,7 +231,7 @@ class DownloadWorker @AssistedInject constructor(
         task: DownloadTaskEntity
     ): Boolean {
         return try {
-            setForeground(createForegroundInfo("다운로드 중 (${task.downloadedBytes * 100 / maxOf(1L, task.totalBytes)}%): ${res.name}"))
+            setForeground(createForegroundInfo("다운로드 중 [${server.protocol}] (${task.downloadedBytes * 100 / maxOf(1L, task.totalBytes)}%): ${res.name}"))
             val cacheDir = File(appContext.filesDir, "sync_temp")
             if (!cacheDir.exists()) cacheDir.mkdirs()
             val tempFile = File(cacheDir, "${task.id}_${res.name}.part")
@@ -249,16 +239,15 @@ class DownloadWorker @AssistedInject constructor(
             val currentDownloaded = if (tempFile.exists()) tempFile.length() else 0L
             repository.updateTaskProgress(task.id, currentDownloaded, "DOWNLOADING")
 
-            val (response, inputStream) = webDavClient.openDownloadStream(
-                baseUrl = baseUrl,
+            val (closeable, inputStream) = remoteStorageManager.openDownloadStream(
+                server = server,
                 remotePath = res.path,
-                username = user,
                 password = pass,
                 bytesDownloaded = currentDownloaded
             )
 
             var finished = false
-            response.use {
+            closeable.use {
                 inputStream.use { input ->
                     val output = FileOutputStream(tempFile, currentDownloaded > 0L)
                     output.use { out ->
@@ -282,7 +271,6 @@ class DownloadWorker @AssistedInject constructor(
                             out.write(buffer, 0, bytesRead)
                             writtenSinceUpdate += bytesRead
 
-                            // 128KB마다 DB에 진행 상태 체크포인트 저장 (강제 종료 대비)
                             if (writtenSinceUpdate >= 128 * 1024) {
                                 repository.updateTaskProgress(task.id, tempFile.length(), "DOWNLOADING")
                                 writtenSinceUpdate = 0L
@@ -299,7 +287,6 @@ class DownloadWorker @AssistedInject constructor(
                 return false
             }
 
-            // 다운로드 완료 시 최종 목적지(MediaStore 또는 SAF)로 이전
             val finalUriString = if (job.saveToMediaStore) {
                 FileInputStream(tempFile).use { fis ->
                     val (savedUri, _) = mediaStoreHelper.saveMediaStream(

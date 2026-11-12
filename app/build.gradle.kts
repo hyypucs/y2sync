@@ -39,6 +39,22 @@ android {
     buildFeatures {
         compose = true
     }
+
+    packaging {
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += "META-INF/versions/**/OSGI-INF/MANIFEST.MF"
+            excludes += "META-INF/OSGI-INF/**"
+            excludes += "META-INF/DEPENDENCIES"
+            excludes += "META-INF/LICENSE"
+            excludes += "META-INF/LICENSE.txt"
+            excludes += "META-INF/license.txt"
+            excludes += "META-INF/NOTICE"
+            excludes += "META-INF/NOTICE.txt"
+            excludes += "META-INF/notice.txt"
+            excludes += "META-INF/ASL2.0"
+        }
+    }
 }
 
 dependencies {
@@ -74,6 +90,9 @@ dependencies {
     implementation(libs.okhttp.logging)
     implementation(libs.androidx.documentfile)
     implementation(libs.androidx.security.crypto)
+    implementation(libs.smbj)
+    implementation(libs.commons.net)
+    implementation(libs.jsch)
 
     // Testing
     testImplementation(libs.junit)

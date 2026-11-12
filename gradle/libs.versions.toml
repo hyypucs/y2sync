@@ -15,6 +15,9 @@ okhttp = "4.12.0"
 documentFile = "1.0.1"
 securityCrypto = "1.1.0-alpha06"
 navigationCompose = "2.8.3"
+smbj = "0.14.0"
+commonsNet = "3.11.1"
+jsch = "0.2.21"
 junit = "4.13.2"
 junitVersion = "1.2.1"
 espressoCore = "3.6.1"
@@ -54,6 +57,9 @@ okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhtt
 okhttp-logging = { group = "com.squareup.okhttp3", name = "logging-interceptor", version.ref = "okhttp" }
 androidx-documentfile = { group = "androidx.documentfile", name = "documentfile", version.ref = "documentFile" }
 androidx-security-crypto = { group = "androidx.security", name = "security-crypto", version.ref = "securityCrypto" }
+smbj = { group = "com.hierynomus", name = "smbj", version.ref = "smbj" }
+commons-net = { group = "commons-net", name = "commons-net", version.ref = "commonsNet" }
+jsch = { group = "com.github.mwiede", name = "jsch", version.ref = "jsch" }
 
 # Testing
 junit = { group = "junit", name = "junit", version.ref = "junit" }

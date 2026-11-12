@@ -1,7 +1,6 @@
 package com.hyypucs.y2sync.ui.components
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,24 +34,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.hyypucs.y2sync.data.network.WebDavClient
+import com.hyypucs.y2sync.data.model.WebDavServerEntity
+import com.hyypucs.y2sync.data.network.RemoteStorageManager
 import com.hyypucs.y2sync.data.network.WebDavResource
 import kotlinx.coroutines.launch
 
 @Composable
-fun WebDavDirectoryPickerDialog(
-    baseUrl: String,
-    rootPath: String,
+fun RemoteDirectoryPickerDialog(
+    server: WebDavServerEntity,
     initialPath: String,
-    username: String,
     password: String,
-    webDavClient: WebDavClient,
+    remoteStorageManager: RemoteStorageManager,
     onDismiss: () -> Unit,
     onSelectDirectory: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var currentPath by remember {
-        val start = if (initialPath.isNotBlank() && initialPath != "/") initialPath else rootPath.ifBlank { "/" }
+        val start = if (initialPath.isNotBlank() && initialPath != "/") initialPath else server.rootPath.ifBlank { "/" }
         mutableStateOf(start)
     }
     var resources by remember { mutableStateOf<List<WebDavResource>>(emptyList()) }
@@ -63,7 +61,7 @@ fun WebDavDirectoryPickerDialog(
         scope.launch {
             isLoading = true
             errorMessage = null
-            val result = webDavClient.listResources(baseUrl, path, username, password)
+            val result = remoteStorageManager.listResources(server, path, password)
             if (result.isSuccess) {
                 resources = result.getOrNull().orEmpty().sortedWith(
                     compareBy({ !it.isDirectory }, { it.name.lowercase() })
@@ -83,13 +81,13 @@ fun WebDavDirectoryPickerDialog(
         onDismissRequest = onDismiss,
         title = {
             Column {
-                Text("WebDAV 원격 폴더 선택", style = MaterialTheme.typography.titleMedium)
+                Text("${server.protocol} 원격 폴더 선택", style = MaterialTheme.typography.titleMedium)
                 Spacer(modifier = Modifier.height(4.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val canGoUp = currentPath != "/" && currentPath != rootPath.trimEnd('/')
+                    val canGoUp = currentPath != "/" && currentPath != server.rootPath.trimEnd('/')
                     if (canGoUp) {
                         IconButton(onClick = {
                             val trimmed = currentPath.trimEnd('/')
