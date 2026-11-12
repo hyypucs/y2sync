@@ -64,6 +64,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.hyypucs.y2sync.data.model.DownloadJobEntity
+import com.hyypucs.y2sync.data.network.EncodingUtils
 import com.hyypucs.y2sync.worker.WorkScheduler
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -441,7 +442,7 @@ fun JobItemCard(
                 val currentMb = "%.1f".format(task.downloadedBytes / (1024.0 * 1024.0))
                 val totalMb = "%.1f".format(task.totalBytes / (1024.0 * 1024.0))
                 Text(
-                    text = "다운로드 중: ${task.fileName} ($currentMb / $totalMb MB, $taskPercent%)",
+                    text = "다운로드 중: ${EncodingUtils.sanitizeFileName(task.fileName)} ($currentMb / $totalMb MB, $taskPercent%)",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary
                 )

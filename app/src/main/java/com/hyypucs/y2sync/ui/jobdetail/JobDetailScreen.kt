@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import com.hyypucs.y2sync.data.model.DownloadTaskEntity
 import com.hyypucs.y2sync.data.model.DownloadedFileEntity
 import com.hyypucs.y2sync.data.model.SyncLogEntity
+import com.hyypucs.y2sync.data.network.EncodingUtils
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -150,7 +151,7 @@ fun JobDetailScreen(
                         val totalMb = "%.1f".format(task.totalBytes / (1024.0 * 1024.0))
 
                         Text(
-                            text = "현재 다운로드 중: ${task.fileName}",
+                            text = "현재 다운로드 중: ${EncodingUtils.sanitizeFileName(task.fileName)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -223,7 +224,7 @@ fun PendingTasksList(tasks: List<DownloadTaskEntity>) {
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                task.fileName,
+                                EncodingUtils.sanitizeFileName(task.fileName),
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.weight(1f)
                             )
@@ -316,7 +317,7 @@ fun CompletedFilesList(
                             modifier = Modifier.padding(end = 12.dp)
                         )
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(file.fileName, style = MaterialTheme.typography.bodyMedium)
+                            Text(EncodingUtils.sanitizeFileName(file.fileName), style = MaterialTheme.typography.bodyMedium)
                             val sizeMb = "%.2f".format(file.fileSize / (1024.0 * 1024.0))
                             Text(
                                 "$sizeMb MB · ${dateFormat.format(Date(file.downloadedAt))}",

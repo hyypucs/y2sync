@@ -93,8 +93,9 @@ class FtpStorageClient @Inject constructor() : RemoteStorageClient {
                 val list = mutableListOf<WebDavResource>()
 
                 for (f in files) {
-                    val name = f.name
-                    if (name == "." || name == "..") continue
+                    val rawName = f.name
+                    if (rawName == "." || rawName == "..") continue
+                    val name = EncodingUtils.sanitizeFileName(rawName)
                     val isDir = f.isDirectory
                     val childPath = if (targetPath.endsWith("/")) "$targetPath$name" else "$targetPath/$name"
 
