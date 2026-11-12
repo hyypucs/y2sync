@@ -282,7 +282,7 @@ fun JobItemCard(
             }
             Text("원격 경로: ${job.remotePath}", style = MaterialTheme.typography.bodySmall, color = detailColor)
             Text(
-                "저장소: ${if (job.saveToMediaStore) "미디어 저장소(Pictures/${job.mediaStoreSubfolder})" else "로컬 폴더(SAF)"}",
+                "저장소: ${if (job.saveToMediaStore) "미디어 저장소(Pictures/${job.mediaStoreSubfolder})" else if (job.localTreeUri.startsWith("content://")) "로컬 폴더(SAF)" else "로컬 폴더"}",
                 style = MaterialTheme.typography.bodySmall,
                 color = detailColor
             )

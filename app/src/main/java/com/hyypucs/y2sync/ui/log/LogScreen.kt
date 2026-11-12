@@ -2,7 +2,6 @@ package com.hyypucs.y2sync.ui.log
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -138,7 +137,7 @@ fun LogScreen(
                         tint = MaterialTheme.colorScheme.outline,
                         modifier = Modifier.padding(bottom = 12.dp)
                     )
-                    if (totalCount == 0) {
+                    if (totalCount == 0 || currentFilter == "ALL") {
                         Text("아직 동기화 이력이 없습니다.")
                     } else {
                         val filterLabel = filters.firstOrNull { it.first == currentFilter }?.second ?: currentFilter

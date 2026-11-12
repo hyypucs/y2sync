@@ -68,6 +68,10 @@ fun LocalDirectoryPickerDialog(
         contract = ActivityResultContracts.OpenDocumentTree()
     ) { uri: Uri? ->
         uri?.let {
+            // 영속 권한이 없으면 재시작·백그라운드 실행 때 폴더 접근이 끊긴다
+            val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            runCatching { context.contentResolver.takePersistableUriPermission(it, flags) }
             onSelectDirectory(it.toString())
             onDismiss()
         }
@@ -123,8 +127,7 @@ fun LocalDirectoryPickerDialog(
                 if (subDirectories.isEmpty()) {
                     Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                         Text(
-                            "접근 가능한 하위 폴더가 없습니다.
-상단의 '시스템 폴더 선택기 열기'를 이용해 주세요.",
+                            "접근 가능한 하위 폴더가 없습니다.\n상단의 '안드로이드 시스템 폴더 선택기 열기'를 이용해 주세요.",
                             style = MaterialTheme.typography.bodySmall,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )

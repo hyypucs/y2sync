@@ -82,7 +82,17 @@ fun JobEditScreen(
 
     // 저장하지 않은 변경이 있으면 뒤로가기 전에 한 번 확인한다 —
     // 서버·경로·정책 필드가 많아 실수 한 번에 입력이 전부 날아갔다.
-    val isDirty = initialState != null && state != initialState && !state.isSaved
+    // 일시적 UI 상태(연결 테스트 결과·다이얼로그 표시 등)는 변경으로 치지 않는다 —
+    // 테스트만 눌러도 "저장하지 않고 나갈까요?"가 뜨면 안 된다.
+    fun persistent(s: JobEditUiState) = s.copy(
+        connectionTestResult = null,
+        isTestingConnection = false,
+        showRemotePicker = false,
+        showLocalPicker = false,
+        isSaved = false
+    )
+    val isDirty = initialState != null && !state.isSaved &&
+        persistent(state) != persistent(initialState!!)
     var showDiscardDialog by remember { mutableStateOf(false) }
     fun tryNavigateBack() {
         if (isDirty) showDiscardDialog = true else onNavigateBack()
@@ -503,8 +513,7 @@ fun JobEditScreen(
             Spacer(modifier = Modifier.height(16.dp))
             if (showSaveErrors && saveProblems.isNotEmpty()) {
                 Text(
-                    text = saveProblems.joinToString("
-") { "• $it" },
+                    text = saveProblems.joinToString("\n") { "• $it" },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.fillMaxWidth()
