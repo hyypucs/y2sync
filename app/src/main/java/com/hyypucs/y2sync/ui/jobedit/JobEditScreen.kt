@@ -1,6 +1,7 @@
 package com.hyypucs.y2sync.ui.jobedit
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -12,15 +13,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -33,14 +41,22 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -55,11 +71,52 @@ fun JobEditScreen(
 ) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsState()
+    val initialState by viewModel.initialState.collectAsState()
+    val focusManager = LocalFocusManager.current
 
     LaunchedEffect(state.isSaved) {
         if (state.isSaved) {
             onNavigateBack()
         }
+    }
+
+    // 저장하지 않은 변경이 있으면 뒤로가기 전에 한 번 확인한다 —
+    // 서버·경로·정책 필드가 많아 실수 한 번에 입력이 전부 날아갔다.
+    val isDirty = initialState != null && state != initialState && !state.isSaved
+    var showDiscardDialog by remember { mutableStateOf(false) }
+    fun tryNavigateBack() {
+        if (isDirty) showDiscardDialog = true else onNavigateBack()
+    }
+    BackHandler(enabled = isDirty) { showDiscardDialog = true }
+    if (showDiscardDialog) {
+        AlertDialog(
+            onDismissRequest = { showDiscardDialog = false },
+            title = { Text("저장하지 않고 나갈까요?") },
+            text = { Text("변경한 내용이 저장되지 않았습니다.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDiscardDialog = false
+                    onNavigateBack()
+                }) { Text("나가기") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDiscardDialog = false }) { Text("계속 편집") }
+            },
+        )
+    }
+
+    // 저장 전 최소 검증 (버튼을 막지 않고, 눌렀을 때 무엇이 빠졌는지 알려준다)
+    var showSaveErrors by remember { mutableStateOf(false) }
+    val addressMissing = state.serverBaseUrl.trim()
+        .removePrefix("https://").removePrefix("http://")
+        .removePrefix("smb://").removePrefix("ftp://").removePrefix("sftp://")
+        .isBlank()
+    val shareMissing = state.serverProtocol == "SMB" && state.serverRootPath.isBlank()
+    val localMissing = !state.saveToMediaStore && state.localTreeUri.isBlank()
+    val saveProblems = buildList {
+        if (addressMissing) add("서버 주소를 입력해 주세요")
+        if (shareMissing) add("SMB 공유 폴더명을 입력해 주세요")
+        if (localMissing) add("저장할 로컬 폴더를 선택해 주세요")
     }
 
     if (state.showRemotePicker) {
@@ -90,7 +147,8 @@ fun JobEditScreen(
     ) { uri: Uri? ->
         uri?.let {
             val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            context.contentResolver.takePersistableUriPermission(it, flags)
+            // 일부 제공자는 영속 권한을 거부해 예외를 던진다 — 선택 자체는 유지한다.
+            runCatching { context.contentResolver.takePersistableUriPermission(it, flags) }
             viewModel.onLocalTreeUriChange(it.toString())
         }
     }
@@ -100,7 +158,7 @@ fun JobEditScreen(
             CenterAlignedTopAppBar(
                 title = { Text("다운로드 잡 설정") },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
+                    IconButton(onClick = { tryNavigateBack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "뒤로가기")
                     }
                 }
@@ -112,6 +170,7 @@ fun JobEditScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .padding(16.dp)
+                .imePadding()
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -120,7 +179,12 @@ fun JobEditScreen(
                 value = state.title,
                 onValueChange = { viewModel.onTitleChange(it) },
                 label = { Text("잡 이름 (예: NAS 영상 백업 수집)") },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(
+                    onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                ),
             )
 
             Spacer(modifier = Modifier.height(4.dp))
@@ -146,14 +210,28 @@ fun JobEditScreen(
                     value = state.serverBaseUrl,
                     onValueChange = { viewModel.onServerBaseUrlChange(it) },
                     label = { Text(if (state.serverProtocol == "SMB") "호스트/IP (예: 192.168.1.100)" else "서버 URL/호스트") },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    isError = showSaveErrors && addressMissing,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(
+                        onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                    ),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 OutlinedTextField(
                     value = state.serverPort,
-                    onValueChange = { viewModel.onServerPortChange(it) },
-                    label = { Text("포트 (0=기본)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    onValueChange = { viewModel.onServerPortChange(it.filter { ch -> ch.isDigit() }.take(9)) },
+                    label = { Text("포트") },
+                    placeholder = { Text("0=기본") },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Next,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                    ),
+                    singleLine = true,
                     modifier = Modifier.width(110.dp)
                 )
             }
@@ -170,21 +248,53 @@ fun JobEditScreen(
                         }
                     )
                 },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                isError = showSaveErrors && shareMissing,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(
+                    onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                ),
             )
 
             OutlinedTextField(
                 value = state.serverUsername,
                 onValueChange = { viewModel.onServerUsernameChange(it) },
                 label = { Text("아이디 / 계정명") },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(
+                    onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                ),
             )
+            var passwordVisible by remember { mutableStateOf(false) }
             OutlinedTextField(
                 value = state.serverPassword,
                 onValueChange = { viewModel.onServerPasswordChange(it) },
                 label = { Text("비밀번호") },
-                visualTransformation = PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth()
+                visualTransformation = if (passwordVisible) {
+                    VisualTransformation.None
+                } else {
+                    PasswordVisualTransformation()
+                },
+                trailingIcon = {
+                    IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                        Icon(
+                            if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                            contentDescription = if (passwordVisible) "비밀번호 숨기기" else "비밀번호 표시",
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = { focusManager.clearFocus() },
+                ),
             )
 
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -194,15 +304,23 @@ fun JobEditScreen(
                 ) {
                     Text(if (state.isTestingConnection) "연결 확인 중..." else "${state.serverProtocol} 연결 테스트")
                 }
-                state.connectionTestResult?.let {
-                    val isSuccess = it.startsWith("연결 성공")
-                    Text(
-                        text = it,
-                        modifier = Modifier.padding(start = 12.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (isSuccess) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                if (state.isTestingConnection) {
+                    CircularProgressIndicator(
+                        modifier = Modifier
+                            .padding(start = 12.dp)
+                            .size(20.dp),
+                        strokeWidth = 2.dp,
                     )
                 }
+            }
+            state.connectionTestResult?.let {
+                val isSuccess = it.startsWith("연결 성공")
+                Text(
+                    text = it,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (isSuccess) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                )
             }
 
             Spacer(modifier = Modifier.height(4.dp))
@@ -216,12 +334,14 @@ fun JobEditScreen(
                     value = state.remotePath,
                     onValueChange = { viewModel.onRemotePathChange(it) },
                     label = { Text("원격 대상 디렉토리 (예: /videos)") },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    singleLine = true
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 OutlinedButton(
                     onClick = { viewModel.setShowRemotePicker(true) },
-                    modifier = Modifier.height(56.dp)
+                    modifier = Modifier.height(56.dp),
+                    enabled = !addressMissing
                 ) {
                     Icon(Icons.Default.Folder, contentDescription = null)
                     Spacer(modifier = Modifier.width(4.dp))
@@ -240,7 +360,7 @@ fun JobEditScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("구글포토 자동 백업 연동 (MediaStore)", style = MaterialTheme.typography.titleSmall)
+                            Text("갤러리에 저장 (MediaStore)", style = MaterialTheme.typography.titleSmall)
                             Text(
                                 "Pictures 폴더에 직접 저장하여 구글포토가 자동 백업하도록 연동합니다.",
                                 style = MaterialTheme.typography.bodySmall
@@ -258,7 +378,8 @@ fun JobEditScreen(
                             value = state.mediaStoreSubfolder,
                             onValueChange = { viewModel.onMediaStoreSubfolderChange(it) },
                             label = { Text("하위 폴더명 (예: y2sync -> Pictures/y2sync)") },
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
                         )
                     }
                 }
@@ -279,8 +400,15 @@ fun JobEditScreen(
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     OutlinedButton(onClick = { directoryLauncher.launch(null) }) {
-                        Text("SAF 피커")
+                        Text("시스템 폴더 선택")
                     }
+                }
+                if (showSaveErrors && localMissing) {
+                    Text(
+                        text = "다운로드한 파일을 저장할 로컬 폴더를 선택해 주세요.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
 
                 if (state.localTreeUri.isNotBlank()) {
@@ -301,10 +429,19 @@ fun JobEditScreen(
 
             OutlinedTextField(
                 value = state.minFreeStorageMb,
-                onValueChange = { viewModel.onMinFreeStorageMbChange(it) },
+                onValueChange = { viewModel.onMinFreeStorageMbChange(it.filter { ch -> ch.isDigit() }.take(9)) },
                 label = { Text("최소 보장 잔여 용량 (MB 단위, 기본: 1024MB = 1GB)") },
-                supportingText = { Text("기기 남은 공간이 이 수치 이하로 떨어지면 다운로드를 자동 차단합니다.") },
+                supportingText = {
+                    Text(
+                        if (state.minFreeStorageMb == "0") {
+                            "0으로 두면 저장공간이 가득 차도 차단을 못 해 다운로드가 실패할 수 있습니다."
+                        } else {
+                            "기기 남은 공간이 이 수치 이하로 떨어지면 다운로드를 자동 차단합니다."
+                        }
+                    )
+                },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -324,39 +461,64 @@ fun JobEditScreen(
 
             OutlinedTextField(
                 value = state.dailyMaxCount,
-                onValueChange = { viewModel.onDailyMaxCountChange(it) },
+                onValueChange = { viewModel.onDailyMaxCountChange(it.filter { ch -> ch.isDigit() }.take(9)) },
                 label = { Text("일일 최대 다운로드 개수 (0: 무제한)") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
 
             OutlinedTextField(
                 value = state.dailyMaxMobileMb,
-                onValueChange = { viewModel.onDailyMaxMobileMbChange(it) },
+                onValueChange = { viewModel.onDailyMaxMobileMbChange(it.filter { ch -> ch.isDigit() }.take(9)) },
                 label = { Text("일일 모바일 데이터 한도 (MB, 0: 무제한)") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
 
             OutlinedTextField(
                 value = state.autoDeleteHours,
-                onValueChange = { viewModel.onAutoDeleteHoursChange(it) },
+                onValueChange = { viewModel.onAutoDeleteHoursChange(it.filter { ch -> ch.isDigit() }.take(9)) },
                 label = { Text("구글포토 백업 후 로컬 자동 삭제 대기 시간 (시간 단위, 0: 삭제 안함)") },
+                supportingText = {
+                    if ((state.autoDeleteHours.toIntOrNull() ?: 0) > 0) {
+                        Text("설정한 시간이 지나면 로컬 파일이 자동 삭제됩니다. 구글포토 백업이 끝났는지 먼저 확인하세요.")
+                    }
+                },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
 
             OutlinedTextField(
                 value = state.autoScanIntervalMinutes,
-                onValueChange = { viewModel.onAutoScanIntervalMinutesChange(it) },
+                onValueChange = { viewModel.onAutoScanIntervalMinutesChange(it.filter { ch -> ch.isDigit() }.take(9)) },
                 label = { Text("원격 서버 신규 파일 자동 모니터링/스캔 주기 (분 단위, 0: 수동)") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
 
             Spacer(modifier = Modifier.height(16.dp))
+            if (showSaveErrors && saveProblems.isNotEmpty()) {
+                Text(
+                    text = saveProblems.joinToString("
+") { "• $it" },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             Button(
-                onClick = { viewModel.saveJob() },
+                onClick = {
+                    if (saveProblems.isEmpty()) {
+                        showSaveErrors = false
+                        viewModel.saveJob()
+                    } else {
+                        showSaveErrors = true
+                    }
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)

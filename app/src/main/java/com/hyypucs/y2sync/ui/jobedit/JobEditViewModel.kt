@@ -58,6 +58,10 @@ class JobEditViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(JobEditUiState())
     val uiState: StateFlow<JobEditUiState> = _uiState.asStateFlow()
 
+    // 편집 시작 시점의 스냅샷 — 화면의 "변경됨" 판정(뒤로가기 경고) 기준.
+    private val _initialState = MutableStateFlow<JobEditUiState?>(null)
+    val initialState: StateFlow<JobEditUiState?> = _initialState.asStateFlow()
+
     val servers: StateFlow<List<WebDavServerEntity>> = repository.getAllServersFlow()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -65,6 +69,9 @@ class JobEditViewModel @Inject constructor(
         val freeMb = storageSafetyManager.getAvailableStorageMb()
         _uiState.value = _uiState.value.copy(currentDeviceFreeMb = freeMb)
 
+        if (jobId <= 0) {
+            _initialState.value = _uiState.value
+        }
         if (jobId > 0) {
             viewModelScope.launch {
                 val job = repository.getJobById(jobId)
@@ -93,6 +100,7 @@ class JobEditViewModel @Inject constructor(
                         serverPassword = pwd
                     )
                 }
+                _initialState.value = _uiState.value
             }
         }
     }
@@ -127,18 +135,27 @@ class JobEditViewModel @Inject constructor(
             "SMB" -> "share"
             else -> "/"
         }
-        _uiState.value = _uiState.value.copy(
+        // 사용자가 직접 입력한 값은 프로토콜을 바꿔도 유지한다 — 프리셋이거나
+        // 비어 있을 때만 새 프로토콜 기본값으로 교체(잘못 눌렀다 돌아와도 입력 보존).
+        val s = _uiState.value
+        val urlPresets = setOf("", "https://", "http://", "smb://", "ftp://", "sftp://")
+        val portPresets = setOf("", "0", "21", "22", "445")
+        val rootPresets = setOf("", "/", "share")
+        _uiState.value = s.copy(
             serverProtocol = v,
-            serverBaseUrl = defaultUrl,
-            serverPort = defaultPort,
-            serverRootPath = defaultRoot
+            serverBaseUrl = if (s.serverBaseUrl.trim() in urlPresets) defaultUrl else s.serverBaseUrl,
+            serverPort = if (s.serverPort.trim() in portPresets) defaultPort else s.serverPort,
+            serverRootPath = if (s.serverRootPath.trim() in rootPresets) defaultRoot else s.serverRootPath,
+            connectionTestResult = null
         )
     }
-    fun onServerBaseUrlChange(v: String) { _uiState.value = _uiState.value.copy(serverBaseUrl = v) }
-    fun onServerPortChange(v: String) { _uiState.value = _uiState.value.copy(serverPort = v) }
-    fun onServerRootPathChange(v: String) { _uiState.value = _uiState.value.copy(serverRootPath = v) }
-    fun onServerUsernameChange(v: String) { _uiState.value = _uiState.value.copy(serverUsername = v) }
-    fun onServerPasswordChange(v: String) { _uiState.value = _uiState.value.copy(serverPassword = v) }
+    // 접속 정보가 바뀌면 이전 연결 테스트 결과는 무효 — 성공 문구를 보고
+    // 잘못된 정보를 저장하는 일을 막기 위해 모든 서버 필드 변경에서 비운다.
+    fun onServerBaseUrlChange(v: String) { _uiState.value = _uiState.value.copy(serverBaseUrl = v, connectionTestResult = null) }
+    fun onServerPortChange(v: String) { _uiState.value = _uiState.value.copy(serverPort = v, connectionTestResult = null) }
+    fun onServerRootPathChange(v: String) { _uiState.value = _uiState.value.copy(serverRootPath = v, connectionTestResult = null) }
+    fun onServerUsernameChange(v: String) { _uiState.value = _uiState.value.copy(serverUsername = v, connectionTestResult = null) }
+    fun onServerPasswordChange(v: String) { _uiState.value = _uiState.value.copy(serverPassword = v, connectionTestResult = null) }
 
     fun setShowRemotePicker(show: Boolean) { _uiState.value = _uiState.value.copy(showRemotePicker = show) }
     fun setShowLocalPicker(show: Boolean) { _uiState.value = _uiState.value.copy(showLocalPicker = show) }
