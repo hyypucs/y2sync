@@ -101,8 +101,23 @@ class DownloadWorker @AssistedInject constructor(
     }
 
     private suspend fun processJob(job: DownloadJobEntity, isCellular: Boolean) {
-        val server = repository.getServerById(job.serverId) ?: return
-        val password = repository.getServerPassword(job.serverId) ?: return
+        val server = repository.getServerById(job.serverId)
+        if (server == null) {
+            repository.insertLog(job.id, job.title, "ERROR", "", "서버 접속 정보(ID: ${job.serverId})가 존재하지 않아 중단합니다.")
+            return
+        }
+
+        val password = repository.getServerPassword(job.serverId)
+        if (password == null) {
+            repository.insertLog(
+                job.id,
+                job.title,
+                "ERROR",
+                "",
+                "서버(${server.protocol}://${server.baseUrl})의 인증 비밀번호가 저장되어 있지 않아 이어받기 및 다운로드를 진행할 수 없습니다."
+            )
+            return
+        }
 
         var localDir: DocumentFile? = null
         if (!job.saveToMediaStore) {
@@ -331,8 +346,15 @@ class DownloadWorker @AssistedInject constructor(
                 )
             )
             true
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             repository.updateTaskProgress(task.id, task.downloadedBytes, "PAUSED")
+            repository.insertLog(
+                job.id,
+                job.title,
+                "ERROR",
+                res.name,
+                "이어받기/다운로드 중 통신 오류 발생 (${server.protocol}://${server.baseUrl}): ${e.message ?: e.javaClass.simpleName}"
+            )
             false
         }
     }
