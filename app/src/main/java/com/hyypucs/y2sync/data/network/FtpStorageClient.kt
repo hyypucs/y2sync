@@ -32,6 +32,7 @@ class FtpStorageClient @Inject constructor() : RemoteStorageClient {
     private fun createConnectedFtpClient(server: WebDavServerEntity, password: String): FTPClient {
         // baseUrl이 ftps://로 시작하면 명시적 TLS(Explicit FTPS)로 접속한다
         val ftp: FTPClient = if (isFtps(server.baseUrl)) FTPSClient() else FTPClient()
+        ftp.controlEncoding = "UTF-8"
         ftp.connectTimeout = 15000
         val host = extractHost(server.baseUrl)
         val port = if (server.port > 0) server.port else 21
@@ -53,6 +54,9 @@ class FtpStorageClient @Inject constructor() : RemoteStorageClient {
             ftp.execPBSZ(0)
             ftp.execPROT("P")
         }
+
+        // 서버에 UTF-8 인코딩 사용 명령 전송 (RFC 2640 OPTS UTF8 ON)
+        ftp.sendCommand("OPTS UTF8", "ON")
 
         ftp.enterLocalPassiveMode()
         ftp.setFileType(FTP.BINARY_FILE_TYPE)
