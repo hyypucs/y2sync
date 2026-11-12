@@ -37,3 +37,9 @@ val MIGRATION_7_8 = object : Migration(7, 8) {
         db.execSQL("ALTER TABLE `download_jobs` ADD COLUMN `duplicate_strategy` TEXT NOT NULL DEFAULT 'SKIP'")
     }
 }
+
+val MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `downloaded_files` ADD COLUMN `is_skipped` INTEGER NOT NULL DEFAULT 0")
+    }
+}

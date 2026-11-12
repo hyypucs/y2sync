@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -338,16 +339,33 @@ fun CompletedFilesList(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            Icons.Default.CheckCircle,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            if (file.isSkipped) Icons.Default.FastForward else Icons.Default.CheckCircle,
+                            contentDescription = if (file.isSkipped) "스킵됨" else "완료됨",
+                            tint = if (file.isSkipped) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(end = 12.dp)
                         )
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(EncodingUtils.sanitizeFileName(file.fileName), style = MaterialTheme.typography.bodyMedium)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(EncodingUtils.sanitizeFileName(file.fileName), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f, fill = false))
+                                if (file.isSkipped) {
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Card(
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+                                        shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp)
+                                    ) {
+                                        Text(
+                                            "스킵",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                }
+                            }
                             val sizeMb = "%.2f".format(file.fileSize / (1024.0 * 1024.0))
+                            val statusLabel = if (file.isSkipped) "로컬 중복 스킵" else "다운로드 완료"
                             Text(
-                                "$sizeMb MB · ${dateFormat.format(Date(file.downloadedAt))}",
+                                "$sizeMb MB · $statusLabel · ${dateFormat.format(Date(file.downloadedAt))}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

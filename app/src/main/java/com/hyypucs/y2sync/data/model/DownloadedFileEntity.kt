@@ -42,5 +42,7 @@ data class DownloadedFileEntity(
     @ColumnInfo(name = "expire_at")
     val expireAt: Long = 0, // 0 = 만료 없음
     @ColumnInfo(name = "is_deleted")
-    val isDeleted: Boolean = false
+    val isDeleted: Boolean = false,
+    @ColumnInfo(name = "is_skipped")
+    val isSkipped: Boolean = false
 )

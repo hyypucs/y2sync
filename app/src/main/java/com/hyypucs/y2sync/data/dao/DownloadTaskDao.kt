@@ -46,6 +46,9 @@ interface DownloadTaskDao {
     @Query("DELETE FROM download_tasks WHERE id = :id")
     suspend fun deleteTask(id: Long)
 
+    @Query("DELETE FROM download_tasks WHERE job_id = :jobId AND remote_path = :remotePath")
+    suspend fun deleteTaskByRemotePath(jobId: Long, remotePath: String)
+
     @Query("DELETE FROM download_tasks WHERE job_id = :jobId")
     suspend fun deleteTasksByJob(jobId: Long)
 

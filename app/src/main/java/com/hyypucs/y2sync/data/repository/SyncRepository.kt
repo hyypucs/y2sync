@@ -130,6 +130,9 @@ class SyncRepository @Inject constructor(
 
     suspend fun deleteTask(id: Long) = taskDao.deleteTask(id)
 
+    suspend fun deleteTaskByRemotePath(jobId: Long, remotePath: String) =
+        taskDao.deleteTaskByRemotePath(jobId, remotePath)
+
     suspend fun deleteTasksByJob(jobId: Long) = taskDao.deleteTasksByJob(jobId)
 
     suspend fun deleteAllUnfinishedTasks() = taskDao.deleteAllUnfinishedTasks()

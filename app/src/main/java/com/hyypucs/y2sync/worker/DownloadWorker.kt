@@ -216,15 +216,17 @@ class DownloadWorker @AssistedInject constructor(
                                     isMediaStore = job.saveToMediaStore,
                                     downloadedAt = System.currentTimeMillis(),
                                     expireAt = expireAt,
-                                    isDeleted = false
+                                    isDeleted = false,
+                                    isSkipped = true
                                 )
                             )
+                            repository.deleteTaskByRemotePath(job.id, res.path)
                             repository.insertLog(
                                 job.id,
                                 job.title,
                                 "DOWNLOAD",
                                 res.name,
-                                "기기에 동일 파일 이미 존재 (스킵 정책 적용) -> 로컬 등록 완료"
+                                "기기에 동일 파일 이미 존재 (스킵 정책 적용) -> 로컬 등록 완료 (다운로드 스킵)"
                             )
                             continue
                         }
@@ -289,6 +291,49 @@ class DownloadWorker @AssistedInject constructor(
         for (task in pendingTasks) {
             if (isStopped || wifiDisconnected) break
             if (!context.attemptedTaskIds.add(task.id)) continue
+
+            // 1. 이미 다운로드 히스토리에 완료로 등록되어 있는 경우 (중복 태스크 정리)
+            if (repository.isFileAlreadyDownloaded(job.id, task.remotePath)) {
+                repository.deleteTask(task.id)
+                continue
+            }
+
+            // 2. 로컬 중복 파일 체크 및 스킵 처리 (기존에 DB 없이 로컬 파일이 존재할 때)
+            if (job.duplicateStrategy == "SKIP") {
+                val existingLocal = if (job.saveToMediaStore) {
+                    mediaStoreHelper.findExistingMedia(task.fileName, job.mediaStoreSubfolder.ifBlank { "y2sync" })
+                } else null
+
+                if (existingLocal != null && (task.totalBytes <= 0L || existingLocal.size == task.totalBytes)) {
+                    val expireAt = if (job.autoDeleteHours > 0) {
+                        System.currentTimeMillis() + (job.autoDeleteHours.toLong() * 3600 * 1000)
+                    } else 0L
+
+                    repository.insertDownloadedFile(
+                        DownloadedFileEntity(
+                            jobId = job.id,
+                            remotePath = task.remotePath,
+                            localFileUri = existingLocal.uri.toString(),
+                            fileName = task.fileName,
+                            fileSize = existingLocal.size,
+                            isMediaStore = job.saveToMediaStore,
+                            downloadedAt = System.currentTimeMillis(),
+                            expireAt = expireAt,
+                            isDeleted = false,
+                            isSkipped = true
+                        )
+                    )
+                    repository.deleteTask(task.id)
+                    repository.insertLog(
+                        job.id,
+                        job.title,
+                        "DOWNLOAD",
+                        task.fileName,
+                        "기기에 동일 파일 이미 존재 (스킵 정책 적용) -> 로컬 등록 완료 (대기열에서 완료탭으로 전환)"
+                    )
+                    continue
+                }
+            }
 
             val isWifiNow = isCurrentWifiConnected()
             val isCellularNow = isCurrentCellularConnected()
