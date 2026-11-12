@@ -72,8 +72,8 @@ class SyncRepository @Inject constructor(
     fun getFilesByJobFlow(jobId: Long): Flow<List<DownloadedFileEntity>> =
         fileDao.getFilesByJobFlow(jobId)
 
-    suspend fun isFileAlreadyDownloaded(remotePath: String): Boolean =
-        fileDao.isFileAlreadyDownloaded(remotePath)
+    suspend fun isFileAlreadyDownloaded(jobId: Long, remotePath: String): Boolean =
+        fileDao.isFileAlreadyDownloaded(jobId, remotePath)
 
     suspend fun insertDownloadedFile(file: DownloadedFileEntity): Long =
         fileDao.insertFile(file)
@@ -87,8 +87,8 @@ class SyncRepository @Inject constructor(
     suspend fun markFileAsDeleted(id: Long) = fileDao.markAsDeleted(id)
 
     // Download Tasks (이어받기 체크포인트 관리)
-    suspend fun getTaskByRemotePath(remotePath: String): DownloadTaskEntity? =
-        taskDao.getTaskByRemotePath(remotePath)
+    suspend fun getTaskByRemotePath(jobId: Long, remotePath: String): DownloadTaskEntity? =
+        taskDao.getTaskByRemotePath(jobId, remotePath)
 
     suspend fun getUnfinishedTasksByJob(jobId: Long): List<DownloadTaskEntity> =
         taskDao.getUnfinishedTasksByJob(jobId)
@@ -168,9 +168,9 @@ class SyncRepository @Inject constructor(
 
     suspend fun requestRedownload(jobId: Long, remotePath: String, fileName: String) {
         // 1. 이미 다운로드된 기록에서 삭제하여 스캔/다운로드 방어 해제
-        fileDao.deleteDownloadedFileByRemotePath(remotePath)
+        fileDao.deleteDownloadedFileByRemotePath(jobId, remotePath)
         // 2. 대기 큐에 재등록
-        val task = taskDao.getTaskByRemotePath(remotePath)
+        val task = taskDao.getTaskByRemotePath(jobId, remotePath)
         if (task != null) {
             taskDao.updateProgress(task.id, 0L, "PENDING")
         } else {

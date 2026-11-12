@@ -10,8 +10,8 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface DownloadTaskDao {
-    @Query("SELECT * FROM download_tasks WHERE remote_path = :remotePath LIMIT 1")
-    suspend fun getTaskByRemotePath(remotePath: String): DownloadTaskEntity?
+    @Query("SELECT * FROM download_tasks WHERE job_id = :jobId AND remote_path = :remotePath LIMIT 1")
+    suspend fun getTaskByRemotePath(jobId: Long, remotePath: String): DownloadTaskEntity?
 
     @Query("SELECT * FROM download_tasks WHERE job_id = :jobId AND status IN ('PENDING', 'DOWNLOADING', 'PAUSED')")
     suspend fun getUnfinishedTasksByJob(jobId: Long): List<DownloadTaskEntity>
