@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
@@ -143,7 +144,10 @@ fun JobDetailScreen(
 
             when (selectedTabIndex) {
                 0 -> PendingTasksList(tasks)
-                1 -> CompletedFilesList(downloadedFiles)
+                1 -> CompletedFilesList(
+                    files = downloadedFiles,
+                    onDeleteFile = { file -> viewModel.deleteDownloadedFile(file) }
+                )
                 2 -> JobLogsList(logs)
             }
         }
@@ -208,7 +212,35 @@ fun PendingTasksList(tasks: List<DownloadTaskEntity>) {
 }
 
 @Composable
-fun CompletedFilesList(files: List<DownloadedFileEntity>) {
+fun CompletedFilesList(
+    files: List<DownloadedFileEntity>,
+    onDeleteFile: (DownloadedFileEntity) -> Unit
+) {
+    var fileToDelete by remember { mutableStateOf<DownloadedFileEntity?>(null) }
+
+    if (fileToDelete != null) {
+        AlertDialog(
+            onDismissRequest = { fileToDelete = null },
+            title = { Text("파일 삭제") },
+            text = { Text("'${fileToDelete?.fileName}' 파일을 기기 및 목록에서 삭제하시겠습니까?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        fileToDelete?.let { onDeleteFile(it) }
+                        fileToDelete = null
+                    }
+                ) {
+                    Text("삭제", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { fileToDelete = null }) {
+                    Text("취소")
+                }
+            }
+        )
+    }
+
     if (files.isEmpty()) {
         Box(
             modifier = Modifier
@@ -249,6 +281,13 @@ fun CompletedFilesList(files: List<DownloadedFileEntity>) {
                                 "$sizeMb MB · ${dateFormat.format(Date(file.downloadedAt))}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(onClick = { fileToDelete = file }) {
+                            Icon(
+                                Icons.Default.Delete,
+                                contentDescription = "파일 삭제",
+                                tint = MaterialTheme.colorScheme.error.copy(alpha = 0.7f)
                             )
                         }
                     }

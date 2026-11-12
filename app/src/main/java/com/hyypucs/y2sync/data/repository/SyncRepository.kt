@@ -37,7 +37,12 @@ class SyncRepository @Inject constructor(
     suspend fun getServerById(id: Long): WebDavServerEntity? = serverDao.getServerById(id)
 
     suspend fun saveServer(server: WebDavServerEntity, password: String): Long {
-        val serverId = serverDao.insertServer(server)
+        val serverId = if (server.id > 0) {
+            serverDao.updateServer(server)
+            server.id
+        } else {
+            serverDao.insertServer(server)
+        }
         securityStorage.saveServerPassword(serverId, password)
         return serverId
     }

@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface DownloadedFileDao {
-    @Query("SELECT * FROM downloaded_files WHERE job_id = :jobId ORDER BY downloaded_at DESC")
+    @Query("SELECT * FROM downloaded_files WHERE job_id = :jobId AND is_deleted = 0 ORDER BY downloaded_at DESC")
     fun getFilesByJobFlow(jobId: Long): Flow<List<DownloadedFileEntity>>
 
     @Query("SELECT COUNT(*) FROM downloaded_files WHERE job_id = :jobId AND is_deleted = 0")
