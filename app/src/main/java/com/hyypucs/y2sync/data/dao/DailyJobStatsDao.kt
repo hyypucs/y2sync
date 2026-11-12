@@ -23,6 +23,12 @@ interface DailyJobStatsDao {
 
     @Query("UPDATE daily_job_stats SET download_count = download_count + :count, mobile_bytes_used = mobile_bytes_used + :bytes WHERE job_id = :jobId AND date = :date")
     suspend fun incrementStats(jobId: Long, date: String, count: Int, bytes: Long)
+
+    @Query(
+        "INSERT INTO daily_job_stats (job_id, date, download_count, mobile_bytes_used) VALUES (:jobId, :date, :count, :bytes) " +
+            "ON CONFLICT(job_id, date) DO UPDATE SET download_count = download_count + :count, mobile_bytes_used = mobile_bytes_used + :bytes"
+    )
+    suspend fun upsertIncrement(jobId: Long, date: String, count: Int, bytes: Long)
 }
 
 data class TodayTotalStats(

@@ -54,4 +54,32 @@ class WebDavXmlParserTest {
         assertTrue(file != null && !file.isDirectory)
         assertEquals(10485760L, file?.contentLength)
     }
+
+    @Test
+    fun parsePropFindResponse_preservesPlusSignInFileNames() {
+        // 경로의 '+'는 공백이 아니다. URLDecoder(폼 디코딩)를 쓰면 깨지는 케이스.
+        val sampleXml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <D:multistatus xmlns:D="DAV:">
+                <D:response>
+                    <D:href>/media/</D:href>
+                    <D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop></D:propstat>
+                </D:response>
+                <D:response>
+                    <D:href>/media/2024+trip.jpg</D:href>
+                    <D:propstat><D:prop><D:resourcetype/><D:getcontentlength>100</D:getcontentlength></D:prop></D:propstat>
+                </D:response>
+                <D:response>
+                    <D:href>/media/my%20photo.jpg</D:href>
+                    <D:propstat><D:prop><D:resourcetype/><D:getcontentlength>200</D:getcontentlength></D:prop></D:propstat>
+                </D:response>
+            </D:multistatus>
+        """.trimIndent()
+
+        val list = WebDavXmlParser.parsePropFindResponse(sampleXml, "/media/")
+
+        assertEquals(2, list.size)
+        assertTrue(list.any { it.name == "2024+trip.jpg" && it.path == "/media/2024+trip.jpg" })
+        assertTrue(list.any { it.name == "my photo.jpg" && it.path == "/media/my photo.jpg" })
+    }
 }

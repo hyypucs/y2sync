@@ -9,6 +9,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
+import android.webkit.MimeTypeMap
 import androidx.core.app.NotificationCompat
 import androidx.documentfile.provider.DocumentFile
 import androidx.hilt.work.HiltWorker
@@ -67,8 +68,6 @@ class DownloadWorker @AssistedInject constructor(
 
         repository.markAllDownloadingAsPaused()
 
-        val isCellular = isCurrentCellularConnected()
-
         for (job in activeJobs) {
             if (isStopped || wifiDisconnected) break
 
@@ -77,7 +76,7 @@ class DownloadWorker @AssistedInject constructor(
                 continue
             }
 
-            processJob(job, isCellular)
+            processJob(job)
         }
 
         if (wifiDisconnected) {
@@ -101,7 +100,7 @@ class DownloadWorker @AssistedInject constructor(
         return caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
     }
 
-    private suspend fun processJob(job: DownloadJobEntity, isCellular: Boolean) {
+    private suspend fun processJob(job: DownloadJobEntity) {
         val server = repository.getServerById(job.serverId)
         if (server == null) {
             repository.insertLog(job.id, job.title, "ERROR", "", "서버 접속 정보(ID: ${job.serverId})가 존재하지 않아 중단합니다.")
@@ -138,6 +137,30 @@ class DownloadWorker @AssistedInject constructor(
         for (task in unfinishedTasks) {
             if (isStopped || wifiDisconnected) break
 
+            // 이어받기 태스크에도 신규 다운로드와 동일한 한도·안전 검사를 적용한다 (누락 시 한도 우회)
+            val remainingBytes = (task.totalBytes - task.downloadedBytes).coerceAtLeast(0L)
+            if (!storageSafetyManager.hasSafeStorageMargin(remainingBytes, job.minFreeStorageMb)) {
+                notifyStorageLow(job.title, storageSafetyManager.getAvailableStorageMb(), job.minFreeStorageMb)
+                repository.insertLog(
+                    job.id,
+                    job.title,
+                    "WARNING",
+                    task.fileName,
+                    "기기 잔여 공간(${storageSafetyManager.getAvailableStorageMb()}MB) 부족으로 다운로드 일시 중단"
+                )
+                return
+            }
+            if (job.dailyMaxCount > 0 && currentDownloadedCount >= job.dailyMaxCount) {
+                repository.insertLog(job.id, job.title, "INFO", "", "일일 최대 다운로드 개수(${job.dailyMaxCount}개) 도달")
+                return
+            }
+            // 네트워크 종류는 실행 중 바뀔 수 있어 태스크마다 다시 평가한다
+            val cellularNow = isCurrentCellularConnected()
+            if (cellularNow && (currentMobileBytes + remainingBytes > maxMobileBytes)) {
+                repository.insertLog(job.id, job.title, "WARNING", "", "일일 모바일 데이터 한도 초과로 중단")
+                return
+            }
+
             val res = WebDavResource(
                 name = task.fileName,
                 path = task.remotePath,
@@ -145,10 +168,10 @@ class DownloadWorker @AssistedInject constructor(
                 contentLength = task.totalBytes,
                 lastModified = null
             )
-            val success = downloadFileWithTaskResume(server, password, res, localDir, job, task)
-            if (success) {
+            val outcome = downloadFileWithTaskResume(server, password, res, localDir, job, task)
+            if (outcome.success) {
                 currentDownloadedCount++
-                val bytesUsed = if (isCellular) res.contentLength else 0L
+                val bytesUsed = if (cellularNow) outcome.transferredBytes else 0L
                 currentMobileBytes += bytesUsed
                 repository.incrementTodayStats(job.id, 1, bytesUsed)
                 val sizeMb = String.format("%.2f", res.contentLength / (1024.0 * 1024.0))
@@ -173,7 +196,16 @@ class DownloadWorker @AssistedInject constructor(
             val currentPath = queue.poll() ?: break
             val listResult = remoteStorageManager.listResources(server, currentPath, password)
 
-            if (listResult.isFailure) continue
+            if (listResult.isFailure) {
+                repository.insertLog(
+                    job.id,
+                    job.title,
+                    "WARNING",
+                    "",
+                    "디렉터리 스캔 실패로 건너뜀: $currentPath (${listResult.exceptionOrNull()?.message ?: "알 수 없는 오류"})"
+                )
+                continue
+            }
             val resources = listResult.getOrNull().orEmpty()
 
             for (res in resources) {
@@ -234,7 +266,8 @@ class DownloadWorker @AssistedInject constructor(
                 return
             }
 
-            if (isCellular && (currentMobileBytes + task.totalBytes > maxMobileBytes)) {
+            val cellularNow = isCurrentCellularConnected()
+            if (cellularNow && (currentMobileBytes + task.totalBytes > maxMobileBytes)) {
                 repository.insertLog(job.id, job.title, "WARNING", "", "일일 모바일 데이터 한도 초과로 중단")
                 return
             }
@@ -247,10 +280,10 @@ class DownloadWorker @AssistedInject constructor(
                 lastModified = null
             )
 
-            val success = downloadFileWithTaskResume(server, password, res, localDir, job, task)
-            if (success) {
+            val outcome = downloadFileWithTaskResume(server, password, res, localDir, job, task)
+            if (outcome.success) {
                 currentDownloadedCount++
-                val bytesUsed = if (isCellular) task.totalBytes else 0L
+                val bytesUsed = if (cellularNow) outcome.transferredBytes else 0L
                 currentMobileBytes += bytesUsed
                 repository.incrementTodayStats(job.id, 1, bytesUsed)
                 val sizeMb = String.format("%.2f", task.totalBytes / (1024.0 * 1024.0))
@@ -266,6 +299,11 @@ class DownloadWorker @AssistedInject constructor(
         }
     }
 
+    private data class DownloadOutcome(
+        val success: Boolean,
+        val transferredBytes: Long
+    )
+
     private suspend fun downloadFileWithTaskResume(
         server: WebDavServerEntity,
         pass: String,
@@ -273,12 +311,16 @@ class DownloadWorker @AssistedInject constructor(
         localDir: DocumentFile?,
         job: DownloadJobEntity,
         task: DownloadTaskEntity
-    ): Boolean {
+    ): DownloadOutcome {
+        val cacheDir = File(appContext.filesDir, "sync_temp")
+        if (!cacheDir.exists()) cacheDir.mkdirs()
+        // 파일명은 서버가 주는 값이라 경로 구분자가 섞이면 임시 폴더 밖으로 나갈 수 있어 제거한다
+        val safeName = res.name.replace(Regex("[/\\\\]"), "_")
+        val tempFile = File(cacheDir, "${task.id}_${safeName}.part")
+        var transferredBytes = 0L
+
         return try {
             setForeground(createForegroundInfo("다운로드 중 [${server.protocol}] (${task.downloadedBytes * 100 / maxOf(1L, task.totalBytes)}%): ${res.name}"))
-            val cacheDir = File(appContext.filesDir, "sync_temp")
-            if (!cacheDir.exists()) cacheDir.mkdirs()
-            val tempFile = File(cacheDir, "${task.id}_${res.name}.part")
 
             var currentDownloaded = if (tempFile.exists()) tempFile.length() else 0L
             repository.updateTaskProgress(task.id, currentDownloaded, "DOWNLOADING")
@@ -337,22 +379,23 @@ class DownloadWorker @AssistedInject constructor(
                         var writtenSinceUpdate = 0L
 
                         while (input.read(buffer).also { bytesRead = it } != -1) {
-                            if (job.wifiOnly && !isCurrentWifiConnected()) {
-                                wifiDisconnected = true
-                                repository.updateTaskProgress(task.id, tempFile.length(), "PAUSED")
-                                out.flush()
-                                return false
-                            }
-                            if (isStopped) {
-                                repository.updateTaskProgress(task.id, tempFile.length(), "PAUSED")
-                                out.flush()
-                                return false
-                            }
-
                             out.write(buffer, 0, bytesRead)
                             writtenSinceUpdate += bytesRead
+                            transferredBytes += bytesRead
 
+                            // 네트워크 상태 확인은 매 8KB가 아니라 진행 갱신 주기(128KB)에 맞춰 수행
                             if (writtenSinceUpdate >= 128 * 1024) {
+                                if (job.wifiOnly && !isCurrentWifiConnected()) {
+                                    wifiDisconnected = true
+                                    repository.updateTaskProgress(task.id, tempFile.length(), "PAUSED")
+                                    out.flush()
+                                    return DownloadOutcome(false, transferredBytes)
+                                }
+                                if (isStopped) {
+                                    repository.updateTaskProgress(task.id, tempFile.length(), "PAUSED")
+                                    out.flush()
+                                    return DownloadOutcome(false, transferredBytes)
+                                }
                                 repository.updateTaskProgress(task.id, tempFile.length(), "DOWNLOADING")
                                 writtenSinceUpdate = 0L
                             }
@@ -365,7 +408,21 @@ class DownloadWorker @AssistedInject constructor(
 
             if (!finished) {
                 repository.updateTaskProgress(task.id, tempFile.length(), "PAUSED")
-                return false
+                return DownloadOutcome(false, transferredBytes)
+            }
+
+            // 완료 판정: 서버가 알려준 크기와 실제 받은 크기가 다르면 잘린 파일로 보고 이어받기 대상으로 남긴다
+            val actualSize = tempFile.length()
+            if (task.totalBytes > 0L && actualSize != task.totalBytes) {
+                repository.updateTaskProgress(task.id, actualSize, "PAUSED")
+                repository.insertLog(
+                    job.id,
+                    job.title,
+                    "ERROR",
+                    res.name,
+                    "다운로드 크기 불일치로 중단 (예상 ${task.totalBytes}B, 실제 ${actualSize}B) — 다음 실행에서 이어받습니다"
+                )
+                return DownloadOutcome(false, transferredBytes)
             }
 
             val finalUriString = if (job.saveToMediaStore) {
@@ -379,7 +436,10 @@ class DownloadWorker @AssistedInject constructor(
                 }
             } else {
                 localDir?.let { dir ->
-                    val finalFile = dir.createFile("application/octet-stream", res.name)
+                    val ext = res.name.substringAfterLast('.', "").lowercase()
+                    val mimeType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+                        ?: "application/octet-stream"
+                    val finalFile = dir.createFile(mimeType, res.name)
                     finalFile?.let { ff ->
                         appContext.contentResolver.openOutputStream(ff.uri)?.use { fos ->
                             FileInputStream(tempFile).use { fis -> fis.copyTo(fos) }
@@ -387,7 +447,7 @@ class DownloadWorker @AssistedInject constructor(
                         ff.uri.toString()
                     }
                 }
-            } ?: return false
+            } ?: return DownloadOutcome(false, transferredBytes)
 
             tempFile.delete()
             repository.deleteTask(task.id)
@@ -404,16 +464,18 @@ class DownloadWorker @AssistedInject constructor(
                     remotePath = res.path,
                     localFileUri = finalUriString,
                     fileName = res.name,
-                    fileSize = res.contentLength,
+                    fileSize = actualSize,
                     isMediaStore = job.saveToMediaStore,
                     downloadedAt = System.currentTimeMillis(),
                     expireAt = expireAt,
                     isDeleted = false
                 )
             )
-            true
+            DownloadOutcome(true, transferredBytes)
         } catch (e: Exception) {
-            repository.updateTaskProgress(task.id, task.downloadedBytes, "PAUSED")
+            // 진행률은 낡은 태스크 값이 아니라 실제 임시 파일 크기 기준으로 되돌린다
+            val progress = if (tempFile.exists()) tempFile.length() else task.downloadedBytes
+            repository.updateTaskProgress(task.id, progress, "PAUSED")
             repository.insertLog(
                 job.id,
                 job.title,
@@ -421,7 +483,7 @@ class DownloadWorker @AssistedInject constructor(
                 res.name,
                 "이어받기/다운로드 중 통신 오류 발생 (${server.protocol}://${server.baseUrl}): ${e.message ?: e.javaClass.simpleName}"
             )
-            false
+            DownloadOutcome(false, transferredBytes)
         }
     }
 

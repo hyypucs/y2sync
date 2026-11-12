@@ -27,7 +27,7 @@ object DatabaseModule {
             context,
             AppDatabase::class.java,
             "y2sync_database"
-        ).fallbackToDestructiveMigration().build()
+        ).build()
     }
 
     @Provides

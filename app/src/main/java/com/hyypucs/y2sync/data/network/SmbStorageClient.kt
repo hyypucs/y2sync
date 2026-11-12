@@ -3,6 +3,7 @@ package com.hyypucs.y2sync.data.network
 import com.hierynomus.msdtyp.AccessMask
 import com.hierynomus.msfscc.FileAttributes
 import com.hierynomus.mssmb2.SMB2CreateDisposition
+import com.hierynomus.mssmb2.SMB2CreateOptions
 import com.hierynomus.mssmb2.SMB2ShareAccess
 import com.hierynomus.smbj.SMBClient
 import com.hierynomus.smbj.auth.AuthenticationContext
@@ -72,15 +73,24 @@ class SmbStorageClient @Inject constructor() : RemoteStorageClient {
     ): Result<List<WebDavResource>> {
         return withContext(Dispatchers.IO) {
             val client = SMBClient()
+            var connectionRef: com.hierynomus.smbj.connection.Connection? = null
+            var sessionRef: com.hierynomus.smbj.session.Session? = null
+            var shareRef: DiskShare? = null
             try {
                 val host = extractHost(server.baseUrl)
                 val port = if (server.port > 0) server.port else 445
                 val connection = client.connect(host, port)
+                connectionRef = connection
                 val authContext = AuthenticationContext(server.username, password.toCharArray(), "")
                 val session = connection.authenticate(authContext)
+                sessionRef = session
 
                 val (shareName, relativePath) = extractShareAndRelativePath(server.rootPath, remotePath)
+                if (shareName.isBlank()) {
+                    throw IllegalStateException("SMB 공유 이름이 비어 있습니다. 서버 루트 경로에 공유 폴더 이름을 포함해 주세요.")
+                }
                 val share = session.connectShare(shareName) as DiskShare
+                shareRef = share
 
                 val smbPath = relativePath.replace("/", "\\")
                 val files = share.list(smbPath)
@@ -104,14 +114,14 @@ class SmbStorageClient @Inject constructor() : RemoteStorageClient {
                     )
                 }
 
-                share.close()
-                session.close()
-                connection.close()
-                client.close()
                 Result.success(resultList)
             } catch (e: Exception) {
-                client.close()
                 Result.failure(e)
+            } finally {
+                try { shareRef?.close() } catch (_: Exception) {}
+                try { sessionRef?.close() } catch (_: Exception) {}
+                try { connectionRef?.close() } catch (_: Exception) {}
+                try { client.close() } catch (_: Exception) {}
             }
         }
     }
@@ -130,24 +140,59 @@ class SmbStorageClient @Inject constructor() : RemoteStorageClient {
         val session = connection.authenticate(authContext)
 
         val (shareName, relativePath) = extractShareAndRelativePath(server.rootPath, remotePath)
+        if (shareName.isBlank()) {
+            try { session.close() } catch (_: Exception) {}
+            try { connection.close() } catch (_: Exception) {}
+            try { client.close() } catch (_: Exception) {}
+            throw IllegalStateException("SMB 공유 이름이 비어 있습니다. 서버 루트 경로에 공유 폴더 이름을 포함해 주세요.")
+        }
         val share = session.connectShare(shareName) as DiskShare
 
         val file = share.openFile(
             relativePath.replace("/", "\\"),
             EnumSet.of(AccessMask.GENERIC_READ),
-            null,
+            EnumSet.noneOf(com.hierynomus.msfscc.FileAttributes::class.java),
             SMB2ShareAccess.ALL,
             SMB2CreateDisposition.FILE_OPEN,
-            null
+            EnumSet.noneOf(SMB2CreateOptions::class.java)
         )
 
         val inputStream = file.inputStream
         var isPartial = false
         if (bytesDownloaded > 0L) {
-            val skipped = inputStream.skip(bytesDownloaded)
-            if (skipped < bytesDownloaded) {
-                // skip에 실패했거나 파일 끝을 초과한 경우
-                throw RangeNotSupportedException("SMB skip failed: requested $bytesDownloaded, skipped $skipped")
+            // InputStream.skip()은 한 번에 요청량 전체를 건너뜀을 보장하지 않아 루프로 전진시킨다.
+            // skip이 진전 없으면 읽어서 버리는 방식으로 대체한다.
+            var remaining = bytesDownloaded
+            val discard = ByteArray(8192)
+            try {
+                while (remaining > 0L) {
+                    val skipped = inputStream.skip(remaining)
+                    if (skipped > 0L) {
+                        remaining -= skipped
+                        continue
+                    }
+                    val read = inputStream.read(discard, 0, minOf(discard.size.toLong(), remaining).toInt())
+                    if (read == -1) break
+                    remaining -= read
+                }
+            } catch (e: Exception) {
+                try { inputStream.close() } catch (_: Exception) {}
+                try { file.close() } catch (_: Exception) {}
+                try { share.close() } catch (_: Exception) {}
+                try { session.close() } catch (_: Exception) {}
+                try { connection.close() } catch (_: Exception) {}
+                try { client.close() } catch (_: Exception) {}
+                throw e
+            }
+            if (remaining > 0L) {
+                // 파일 끝을 초과했거나 오프셋 전진 실패 — 자원 해제 후 이어받기 불가로 알린다
+                try { inputStream.close() } catch (_: Exception) {}
+                try { file.close() } catch (_: Exception) {}
+                try { share.close() } catch (_: Exception) {}
+                try { session.close() } catch (_: Exception) {}
+                try { connection.close() } catch (_: Exception) {}
+                try { client.close() } catch (_: Exception) {}
+                throw RangeNotSupportedException("SMB skip failed: requested $bytesDownloaded, remaining $remaining")
             }
             isPartial = true
         }

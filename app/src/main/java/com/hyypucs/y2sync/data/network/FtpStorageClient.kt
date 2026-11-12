@@ -67,8 +67,8 @@ class FtpStorageClient @Inject constructor() : RemoteStorageClient {
         depth: String
     ): Result<List<WebDavResource>> {
         return withContext(Dispatchers.IO) {
+            val ftp = createConnectedFtpClient(server, password)
             try {
-                val ftp = createConnectedFtpClient(server, password)
                 val targetPath = if (remotePath.startsWith("/")) remotePath else "/$remotePath"
                 val files = ftp.listFiles(targetPath)
                 val list = mutableListOf<WebDavResource>()
@@ -90,11 +90,11 @@ class FtpStorageClient @Inject constructor() : RemoteStorageClient {
                     )
                 }
 
-                ftp.logout()
-                ftp.disconnect()
                 Result.success(list)
             } catch (e: Exception) {
                 Result.failure(e)
+            } finally {
+                try { if (ftp.isConnected) { ftp.logout(); ftp.disconnect() } } catch (_: Exception) {}
             }
         }
     }

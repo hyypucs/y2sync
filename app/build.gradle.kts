@@ -6,6 +6,11 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
+
 android {
     namespace = "com.hyypucs.y2sync"
     compileSdk = 35
@@ -87,7 +92,6 @@ dependencies {
 
     // Network & Storage & Security
     implementation(libs.okhttp)
-    implementation(libs.okhttp.logging)
     implementation(libs.androidx.documentfile)
     implementation(libs.androidx.security.crypto)
     implementation(libs.smbj)

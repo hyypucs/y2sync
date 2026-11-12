@@ -44,6 +44,7 @@ class SyncRepository @Inject constructor(
 
     suspend fun deleteServer(server: WebDavServerEntity) {
         securityStorage.removeServerPassword(server.id)
+        securityStorage.removeSftpHostKey(server.id)
         serverDao.deleteServer(server)
     }
 
@@ -132,20 +133,8 @@ class SyncRepository @Inject constructor(
     }
 
     suspend fun incrementTodayStats(jobId: Long, count: Int, bytes: Long) {
-        val date = getTodayDateString()
-        val current = statsDao.getStats(jobId, date)
-        if (current == null) {
-            statsDao.insertOrUpdate(
-                DailyJobStatsEntity(
-                    jobId = jobId,
-                    date = date,
-                    downloadCount = count,
-                    mobileBytesUsed = bytes
-                )
-            )
-        } else {
-            statsDao.incrementStats(jobId, date, count, bytes)
-        }
+        // 조회 후 삽입/갱신 패턴은 동시 실행 시 집계가 유실될 수 있어 단일 UPSERT로 원자적으로 처리
+        statsDao.upsertIncrement(jobId, getTodayDateString(), count, bytes)
     }
 
     // Sync Logs

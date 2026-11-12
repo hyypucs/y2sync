@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
     <exclude domain="sharedpref" path="y2sync_secure_prefs.xml" />
+    <exclude domain="database" path="y2sync_database" />
+    <exclude domain="database" path="y2sync_database-wal" />
+    <exclude domain="database" path="y2sync_database-shm" />
 </full-backup-content>
