@@ -71,8 +71,8 @@ class DownloadWorker @AssistedInject constructor(
         for (job in activeJobs) {
             if (isStopped || wifiDisconnected) break
 
-            if (job.wifiOnly && !isCurrentWifiConnected()) {
-                repository.insertLog(job.id, job.title, "WARNING", "", "Wi-Fi 미연결 상태로 다운로드 대기")
+            if (!job.allowCellular && !isCurrentWifiConnected()) {
+                repository.insertLog(job.id, job.title, "WARNING", "", "Wi-Fi 미연결 상태로 다운로드 대기 (셀룰러 허용 안 됨)")
                 continue
             }
 
@@ -130,13 +130,14 @@ class DownloadWorker @AssistedInject constructor(
 
         val todayStats = repository.getTodayStats(job.id)
         val context = JobRunContext(
-            downloadedCount = todayStats.downloadCount,
-            mobileBytes = todayStats.mobileBytesUsed
+            wifiCount = todayStats.wifiDownloadCount,
+            cellularCount = todayStats.cellularDownloadCount,
+            cellularBytes = todayStats.cellularBytesUsed
         )
-        val maxMobileBytes = if (job.dailyMaxMobileMb > 0) job.dailyMaxMobileMb * 1024 * 1024 else Long.MAX_VALUE
+        val maxCellularBytes = if (job.cellularDailyMaxMb > 0) job.cellularDailyMaxMb * 1024 * 1024 else Long.MAX_VALUE
 
         // 1차: 이전 실행에서 중단된 태스크부터 먼저 처리한다
-        if (downloadPendingTasks(job, server, password, localDir, context, maxMobileBytes)) return
+        if (downloadPendingTasks(job, server, password, localDir, context, maxCellularBytes)) return
 
         // 2차: 원격 디렉터리를 스캔하며 디렉터리 단위로 신규 등록된 태스크를 즉시 다운로드한다 (인터리브).
         // 기존의 "전체 스캔 완료 후 다운로드 시작" 구조에서는 트리가 클수록 첫 파일 도착이 늦어졌다.
@@ -189,7 +190,7 @@ class DownloadWorker @AssistedInject constructor(
             scannedFilesCount += addedInBatch
 
             if (addedInBatch > 0 && !isStopped && !wifiDisconnected) {
-                if (downloadPendingTasks(job, server, password, localDir, context, maxMobileBytes)) return
+                if (downloadPendingTasks(job, server, password, localDir, context, maxCellularBytes)) return
             }
         }
 
@@ -200,8 +201,9 @@ class DownloadWorker @AssistedInject constructor(
 
     /** 한 번의 워커 실행 안에서 공유되는 잡 단위 진행 상태 (한도 계상용) */
     private class JobRunContext(
-        var downloadedCount: Int,
-        var mobileBytes: Long
+        var wifiCount: Int,
+        var cellularCount: Int,
+        var cellularBytes: Long
     ) {
         /** 이번 실행에서 이미 시도한 태스크 — 실패한 태스크가 스캔 배치마다 재시도되는 것을 막는다 */
         val attemptedTaskIds = mutableSetOf<Long>()
@@ -222,16 +224,24 @@ class DownloadWorker @AssistedInject constructor(
         pass: String,
         localDir: DocumentFile?,
         context: JobRunContext,
-        maxMobileBytes: Long
+        maxCellularBytes: Long
     ): Boolean {
         val pendingTasks = repository.getUnfinishedTasksByJob(job.id)
         for (task in pendingTasks) {
             if (isStopped || wifiDisconnected) break
             if (!context.attemptedTaskIds.add(task.id)) continue
 
-            if (job.wifiOnly && !isCurrentWifiConnected()) {
+            val isWifiNow = isCurrentWifiConnected()
+            val isCellularNow = isCurrentCellularConnected()
+
+            if (!job.allowCellular && !isWifiNow) {
                 wifiDisconnected = true
-                repository.insertLog(job.id, job.title, "WARNING", task.fileName, "다운로드 중 Wi-Fi 끊김 감지 -> 중지 후 Wi-Fi 재연결 대기")
+                repository.insertLog(job.id, job.title, "WARNING", task.fileName, "다운로드 중 Wi-Fi 끊김 감지 (셀룰러 비허용) -> 중지 후 Wi-Fi 재연결 대기")
+                break
+            }
+
+            if (!isWifiNow && !isCellularNow) {
+                repository.insertLog(job.id, job.title, "WARNING", task.fileName, "네트워크 연결 끊김 -> 대기")
                 break
             }
 
@@ -248,16 +258,22 @@ class DownloadWorker @AssistedInject constructor(
                 return true
             }
 
-            if (job.dailyMaxCount > 0 && context.downloadedCount >= job.dailyMaxCount) {
-                repository.insertLog(job.id, job.title, "INFO", "", "일일 최대 다운로드 개수(${job.dailyMaxCount}개) 도달")
+            // Wi-Fi 환경 일일 파일 개수 한도 검증
+            if (isWifiNow && job.wifiDailyMaxCount > 0 && context.wifiCount >= job.wifiDailyMaxCount) {
+                repository.insertLog(job.id, job.title, "INFO", "", "Wi-Fi 일일 최대 다운로드 개수(${job.wifiDailyMaxCount}개) 도달")
                 return true
             }
 
-            // 네트워크 종류는 실행 중 바뀔 수 있어 태스크마다 다시 평가한다
-            val cellularNow = isCurrentCellularConnected()
-            if (cellularNow && (context.mobileBytes + remainingBytes > maxMobileBytes)) {
-                repository.insertLog(job.id, job.title, "WARNING", "", "일일 모바일 데이터 한도 초과로 중단")
-                return true
+            // 셀룰러 환경 일일 파일 개수 및 데이터 트래픽 한도 검증
+            if (isCellularNow) {
+                if (job.cellularDailyMaxCount > 0 && context.cellularCount >= job.cellularDailyMaxCount) {
+                    repository.insertLog(job.id, job.title, "INFO", "", "셀룰러 일일 최대 다운로드 개수(${job.cellularDailyMaxCount}개) 도달")
+                    return true
+                }
+                if (maxCellularBytes < Long.MAX_VALUE && (context.cellularBytes + remainingBytes > maxCellularBytes)) {
+                    repository.insertLog(job.id, job.title, "WARNING", "", "셀룰러 일일 데이터 한도(${job.cellularDailyMaxMb}MB) 초과로 중단")
+                    return true
+                }
             }
 
             val res = WebDavResource(
@@ -270,25 +286,41 @@ class DownloadWorker @AssistedInject constructor(
 
             val outcome = downloadFileWithTaskResume(server, pass, res, localDir, job, task)
 
-            // 모바일 사용량은 성공/실패와 무관하게 실제로 전송된 바이트만큼 계상한다
-            val bytesUsed = if (cellularNow) outcome.transferredBytes else 0L
+            // 데이터 사용량 및 건수 통계 반영
+            val bytesUsed = if (isCellularNow) outcome.transferredBytes else 0L
             if (bytesUsed > 0L) {
-                context.mobileBytes += bytesUsed
+                context.cellularBytes += bytesUsed
             }
+
+            val wifiSuccessCount = if (outcome.success && isWifiNow) 1 else 0
+            val cellularSuccessCount = if (outcome.success && isCellularNow) 1 else 0
+
+            if (wifiSuccessCount > 0) {
+                context.wifiCount += wifiSuccessCount
+            }
+            if (cellularSuccessCount > 0) {
+                context.cellularCount += cellularSuccessCount
+            }
+
             if (outcome.success || bytesUsed > 0L) {
-                repository.incrementTodayStats(job.id, if (outcome.success) 1 else 0, bytesUsed)
+                repository.incrementTodayStats(
+                    jobId = job.id,
+                    wifiCount = wifiSuccessCount,
+                    cellularCount = cellularSuccessCount,
+                    cellularBytes = bytesUsed
+                )
             }
 
             if (outcome.success) {
-                context.downloadedCount++
                 val sizeMb = String.format("%.2f", task.totalBytes / (1024.0 * 1024.0))
                 val verb = if (task.downloadedBytes > 0L) "이어받기 완료" else "다운로드 완료"
+                val netTag = if (isWifiNow) "Wi-Fi" else "Cellular"
                 repository.insertLog(
                     job.id,
                     job.title,
                     "DOWNLOAD",
                     task.fileName,
-                    "$verb ($sizeMb MB) [${server.protocol}] -> ${if (job.saveToMediaStore) "구글포토 미디어스토어" else "로컬 폴더"}",
+                    "$verb ($sizeMb MB) [$netTag / ${server.protocol}] -> ${if (job.saveToMediaStore) "구글포토 미디어스토어" else "로컬 폴더"}",
                     remotePath = task.remotePath
                 )
             }
@@ -382,7 +414,7 @@ class DownloadWorker @AssistedInject constructor(
 
                             // 네트워크 상태 확인은 매 8KB가 아니라 진행 갱신 주기(128KB)에 맞춰 수행
                             if (writtenSinceUpdate >= 128 * 1024) {
-                                if (job.wifiOnly && !isCurrentWifiConnected()) {
+                                if (!job.allowCellular && !isCurrentWifiConnected()) {
                                     wifiDisconnected = true
                                     repository.updateTaskProgress(task.id, tempFile.length(), "PAUSED")
                                     out.flush()

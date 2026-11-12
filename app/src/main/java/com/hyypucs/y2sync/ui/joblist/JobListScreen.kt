@@ -101,7 +101,9 @@ fun JobListScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            val totalCount = todayStats?.total_count ?: 0
+            val wifiCount = todayStats?.total_wifi_count ?: 0
+            val cellularCount = todayStats?.total_cellular_count ?: 0
+            val totalCount = todayStats?.total_count ?: (wifiCount + cellularCount)
             val totalBytes = todayStats?.total_bytes ?: 0L
             val totalSizeText = when {
                 totalBytes >= 1024L * 1024 * 1024 -> "%.2f GB".format(totalBytes / (1024.0 * 1024 * 1024))
@@ -124,6 +126,11 @@ fun JobListScreen(
                     Column {
                         Text("오늘 다운로드 완료된 파일", style = MaterialTheme.typography.labelMedium)
                         Text("$totalCount 개 파일", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            "Wi-Fi $wifiCount · 셀룰러 $cellularCount",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text("모바일 데이터 소모", style = MaterialTheme.typography.labelMedium)
@@ -286,8 +293,24 @@ fun JobItemCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = detailColor
             )
+            val netConditionText = buildString {
+                if (!job.allowCellular) {
+                    append("Wi-Fi 전용")
+                    if (job.wifiDailyMaxCount > 0) append("(일일 ${job.wifiDailyMaxCount}개)")
+                } else {
+                    append("Wi-Fi")
+                    if (job.wifiDailyMaxCount > 0) append("(일일 ${job.wifiDailyMaxCount}개)")
+                    append(" + 셀룰러 허용")
+                    val cellLimits = mutableListOf<String>()
+                    if (job.cellularDailyMaxMb > 0L) cellLimits.add("${job.cellularDailyMaxMb}MB")
+                    if (job.cellularDailyMaxCount > 0) cellLimits.add("${job.cellularDailyMaxCount}개")
+                    if (cellLimits.isNotEmpty()) {
+                        append("(${cellLimits.joinToString(", ")})")
+                    }
+                }
+            }
             Text(
-                "조건: ${if (job.wifiOnly) "Wi-Fi 전용" else "모바일 허용"} | 모니터링: ${if (job.autoScanIntervalMinutes > 0) "${job.autoScanIntervalMinutes}분 주기" else "수동"} | 잔여용량보장: ${job.minFreeStorageMb}MB | 자동삭제: ${if (job.autoDeleteHours > 0) "${job.autoDeleteHours}시간 후" else "영구보관"}",
+                "조건: $netConditionText | 모니터링: ${if (job.autoScanIntervalMinutes > 0) "${job.autoScanIntervalMinutes}분 주기" else "수동"} | 잔여용량보장: ${job.minFreeStorageMb}MB | 자동삭제: ${if (job.autoDeleteHours > 0) "${job.autoDeleteHours}시간 후" else "영구보관"}",
                 style = MaterialTheme.typography.bodySmall,
                 color = detailColor
             )

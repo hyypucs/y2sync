@@ -24,9 +24,10 @@ data class JobEditUiState(
     val localTreeUri: String = "",
     val saveToMediaStore: Boolean = true,
     val mediaStoreSubfolder: String = "y2sync",
-    val wifiOnly: Boolean = true,
-    val dailyMaxCount: String = "0",
-    val dailyMaxMobileMb: String = "0",
+    val wifiDailyMaxCount: String = "0",
+    val allowCellular: Boolean = false,
+    val cellularDailyMaxMb: String = "0",
+    val cellularDailyMaxCount: String = "0",
     val minFreeStorageMb: String = "1024",
     val autoDeleteHours: String = "48",
     val autoScanIntervalMinutes: String = "60",
@@ -85,9 +86,10 @@ class JobEditViewModel @Inject constructor(
                         localTreeUri = job.localTreeUri,
                         saveToMediaStore = job.saveToMediaStore,
                         mediaStoreSubfolder = job.mediaStoreSubfolder,
-                        wifiOnly = job.wifiOnly,
-                        dailyMaxCount = job.dailyMaxCount.toString(),
-                        dailyMaxMobileMb = job.dailyMaxMobileMb.toString(),
+                        wifiDailyMaxCount = job.wifiDailyMaxCount.toString(),
+                        allowCellular = job.allowCellular,
+                        cellularDailyMaxMb = job.cellularDailyMaxMb.toString(),
+                        cellularDailyMaxCount = job.cellularDailyMaxCount.toString(),
                         minFreeStorageMb = job.minFreeStorageMb.toString(),
                         autoDeleteHours = job.autoDeleteHours.toString(),
                         autoScanIntervalMinutes = job.autoScanIntervalMinutes.toString(),
@@ -110,9 +112,10 @@ class JobEditViewModel @Inject constructor(
     fun onLocalTreeUriChange(v: String) { _uiState.value = _uiState.value.copy(localTreeUri = v) }
     fun onSaveToMediaStoreChange(v: Boolean) { _uiState.value = _uiState.value.copy(saveToMediaStore = v) }
     fun onMediaStoreSubfolderChange(v: String) { _uiState.value = _uiState.value.copy(mediaStoreSubfolder = v) }
-    fun onWifiOnlyChange(v: Boolean) { _uiState.value = _uiState.value.copy(wifiOnly = v) }
-    fun onDailyMaxCountChange(v: String) { _uiState.value = _uiState.value.copy(dailyMaxCount = v) }
-    fun onDailyMaxMobileMbChange(v: String) { _uiState.value = _uiState.value.copy(dailyMaxMobileMb = v) }
+    fun onWifiDailyMaxCountChange(v: String) { _uiState.value = _uiState.value.copy(wifiDailyMaxCount = v) }
+    fun onAllowCellularChange(v: Boolean) { _uiState.value = _uiState.value.copy(allowCellular = v) }
+    fun onCellularDailyMaxMbChange(v: String) { _uiState.value = _uiState.value.copy(cellularDailyMaxMb = v) }
+    fun onCellularDailyMaxCountChange(v: String) { _uiState.value = _uiState.value.copy(cellularDailyMaxCount = v) }
     fun onMinFreeStorageMbChange(v: String) { _uiState.value = _uiState.value.copy(minFreeStorageMb = v) }
     fun onAutoDeleteHoursChange(v: String) { _uiState.value = _uiState.value.copy(autoDeleteHours = v) }
     fun onAutoScanIntervalMinutesChange(v: String) { _uiState.value = _uiState.value.copy(autoScanIntervalMinutes = v) }
@@ -200,9 +203,10 @@ class JobEditViewModel @Inject constructor(
                 localTreeUri = state.localTreeUri,
                 saveToMediaStore = state.saveToMediaStore,
                 mediaStoreSubfolder = state.mediaStoreSubfolder.ifBlank { "y2sync" },
-                wifiOnly = state.wifiOnly,
-                dailyMaxCount = state.dailyMaxCount.toIntOrNull() ?: 0,
-                dailyMaxMobileMb = state.dailyMaxMobileMb.toLongOrNull() ?: 0L,
+                wifiDailyMaxCount = state.wifiDailyMaxCount.toIntOrNull() ?: 0,
+                allowCellular = state.allowCellular,
+                cellularDailyMaxMb = state.cellularDailyMaxMb.toLongOrNull() ?: 0L,
+                cellularDailyMaxCount = state.cellularDailyMaxCount.toIntOrNull() ?: 0,
                 minFreeStorageMb = state.minFreeStorageMb.toLongOrNull() ?: 1024L,
                 autoDeleteHours = state.autoDeleteHours.toIntOrNull() ?: 0,
                 autoScanIntervalMinutes = state.autoScanIntervalMinutes.toIntOrNull() ?: 60,

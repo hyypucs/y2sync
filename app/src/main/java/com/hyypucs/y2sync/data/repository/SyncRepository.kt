@@ -132,9 +132,9 @@ class SyncRepository @Inject constructor(
         return statsDao.getTodayTotalStatsFlow(getTodayDateString())
     }
 
-    suspend fun incrementTodayStats(jobId: Long, count: Int, bytes: Long) {
+    suspend fun incrementTodayStats(jobId: Long, wifiCount: Int, cellularCount: Int, cellularBytes: Long) {
         // 조회 후 삽입/갱신 패턴은 동시 실행 시 집계가 유실될 수 있어 단일 UPSERT로 원자적으로 처리
-        statsDao.upsertIncrement(jobId, getTodayDateString(), count, bytes)
+        statsDao.upsertIncrement(jobId, getTodayDateString(), wifiCount, cellularCount, cellularBytes)
     }
 
     // Sync Logs

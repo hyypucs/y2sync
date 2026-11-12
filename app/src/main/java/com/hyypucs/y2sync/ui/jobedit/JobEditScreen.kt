@@ -456,36 +456,81 @@ fun JobEditScreen(
             )
 
             Spacer(modifier = Modifier.height(4.dp))
-            Text("다운로드 제약 및 삭제 정책", style = MaterialTheme.typography.titleMedium)
+            Text("네트워크 조건별 일일 다운로드 제한 정책", style = MaterialTheme.typography.titleMedium)
+
+            // Wi-Fi 정책
+            OutlinedTextField(
+                value = state.wifiDailyMaxCount,
+                onValueChange = { viewModel.onWifiDailyMaxCountChange(it.filter { ch -> ch.isDigit() }.take(9)) },
+                label = { Text("Wi-Fi 일일 최대 다운로드 개수 (0: 무제한)") },
+                supportingText = {
+                    val count = state.wifiDailyMaxCount.toIntOrNull() ?: 0
+                    if (count > 0) {
+                        Text("Wi-Fi 환경에서 하루 최대 ${count}개까지 다운로드합니다.")
+                    } else {
+                        Text("0으로 설정 시 Wi-Fi 연결 중에는 개수 제한 없이 다운로드합니다.")
+                    }
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            // 셀룰러(4G/5G) 정책
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Wi-Fi 환경에서만 다운로드")
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("모바일 데이터(4G/5G) 다운로드 허용", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        if (state.allowCellular) "셀룰러 환경에서도 설정된 한도 내에서 동기화합니다." else "Wi-Fi에 연결되었을 때만 동기화합니다 (권장).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 Switch(
-                    checked = state.wifiOnly,
-                    onCheckedChange = { viewModel.onWifiOnlyChange(it) }
+                    checked = state.allowCellular,
+                    onCheckedChange = { viewModel.onAllowCellularChange(it) }
                 )
             }
 
-            OutlinedTextField(
-                value = state.dailyMaxCount,
-                onValueChange = { viewModel.onDailyMaxCountChange(it.filter { ch -> ch.isDigit() }.take(9)) },
-                label = { Text("일일 최대 다운로드 개수 (0: 무제한)") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+            if (state.allowCellular) {
+                OutlinedTextField(
+                    value = state.cellularDailyMaxMb,
+                    onValueChange = { viewModel.onCellularDailyMaxMbChange(it.filter { ch -> ch.isDigit() }.take(9)) },
+                    label = { Text("모바일 데이터 일일 트래픽 한도 (MB, 0: 무제한)") },
+                    supportingText = {
+                        val mb = state.cellularDailyMaxMb.toLongOrNull() ?: 0L
+                        if (mb > 0L) {
+                            Text("모바일 데이터로 하루 최대 ${mb}MB까지 전송 후 자동 중단합니다.")
+                        } else {
+                            Text("0으로 설정 시 모바일 데이터 용량 제한을 적용하지 않습니다.")
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
 
-            OutlinedTextField(
-                value = state.dailyMaxMobileMb,
-                onValueChange = { viewModel.onDailyMaxMobileMbChange(it.filter { ch -> ch.isDigit() }.take(9)) },
-                label = { Text("일일 모바일 데이터 한도 (MB, 0: 무제한)") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+                OutlinedTextField(
+                    value = state.cellularDailyMaxCount,
+                    onValueChange = { viewModel.onCellularDailyMaxCountChange(it.filter { ch -> ch.isDigit() }.take(9)) },
+                    label = { Text("모바일 데이터 일일 최대 다운로드 개수 (0: 무제한)") },
+                    supportingText = {
+                        val count = state.cellularDailyMaxCount.toIntOrNull() ?: 0
+                        if (count > 0) {
+                            Text("모바일 데이터 환경에서 하루 최대 ${count}개까지 다운로드합니다.")
+                        } else {
+                            Text("0으로 설정 시 모바일 데이터 개수 제한을 적용하지 않습니다.")
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
 
             OutlinedTextField(
                 value = state.autoDeleteHours,

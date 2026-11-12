@@ -33,12 +33,14 @@ data class DownloadJobEntity(
     val saveToMediaStore: Boolean = false, // 구글포토 백업 연동용 MediaStore 저장 모드
     @ColumnInfo(name = "mediastore_subfolder")
     val mediaStoreSubfolder: String = "y2sync", // Pictures 하위 디렉토리명
-    @ColumnInfo(name = "wifi_only")
-    val wifiOnly: Boolean = true,
-    @ColumnInfo(name = "daily_max_count")
-    val dailyMaxCount: Int = 0, // 0 = 무제한
-    @ColumnInfo(name = "daily_max_mobile_mb")
-    val dailyMaxMobileMb: Long = 0, // 0 = 무제한
+    @ColumnInfo(name = "wifi_daily_max_count")
+    val wifiDailyMaxCount: Int = 0, // Wi-Fi 일일 최대 다운로드 개수 (0 = 무제한)
+    @ColumnInfo(name = "allow_cellular")
+    val allowCellular: Boolean = false, // 4G/5G 모바일 데이터 다운로드 허용 여부
+    @ColumnInfo(name = "cellular_daily_max_mb")
+    val cellularDailyMaxMb: Long = 0L, // 모바일 일일 최대 트래픽 한도 (MB 단위, 0 = 무제한)
+    @ColumnInfo(name = "cellular_daily_max_count")
+    val cellularDailyMaxCount: Int = 0, // 모바일 일일 최대 다운로드 개수 (0 = 무제한)
     @ColumnInfo(name = "min_free_storage_mb")
     val minFreeStorageMb: Long = 1024L, // 기기 최소 보장 잔여 용량 (기본 1024MB = 1GB)
     @ColumnInfo(name = "auto_delete_hours")

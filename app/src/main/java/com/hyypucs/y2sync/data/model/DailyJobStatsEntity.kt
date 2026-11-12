@@ -23,8 +23,10 @@ data class DailyJobStatsEntity(
     val jobId: Long,
     @ColumnInfo(name = "date")
     val date: String, // YYYY-MM-DD
-    @ColumnInfo(name = "download_count")
-    val downloadCount: Int = 0,
-    @ColumnInfo(name = "mobile_bytes_used")
-    val mobileBytesUsed: Long = 0L
+    @ColumnInfo(name = "wifi_download_count")
+    val wifiDownloadCount: Int = 0,
+    @ColumnInfo(name = "cellular_download_count")
+    val cellularDownloadCount: Int = 0,
+    @ColumnInfo(name = "cellular_bytes_used")
+    val cellularBytesUsed: Long = 0L
 )
