@@ -113,6 +113,10 @@ class SyncRepository @Inject constructor(
 
     suspend fun deleteTask(id: Long) = taskDao.deleteTask(id)
 
+    suspend fun deleteTasksByJob(jobId: Long) = taskDao.deleteTasksByJob(jobId)
+
+    suspend fun deleteAllUnfinishedTasks() = taskDao.deleteAllUnfinishedTasks()
+
     // Daily Stats
     private fun getTodayDateString(): String {
         val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())

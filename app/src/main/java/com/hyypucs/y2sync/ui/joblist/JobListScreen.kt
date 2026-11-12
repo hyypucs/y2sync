@@ -18,16 +18,22 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -62,6 +68,7 @@ fun JobListScreen(
     val context = LocalContext.current
     val jobs by viewModel.jobs.collectAsState()
     val todayStats by viewModel.todayTotalStats.collectAsState()
+    val activeDownloadingTasks by viewModel.activeDownloadingTasks.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -137,6 +144,69 @@ fun JobListScreen(
                         Text(totalSizeText, style = MaterialTheme.typography.titleLarge)
                     }
                 }
+
+                // 전체 다운로드 제어 바 (일시중지 / 지금 동기화)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val isDownloading = activeDownloadingTasks.isNotEmpty()
+                    if (isDownloading) {
+                        FilledTonalButton(
+                            onClick = {
+                                viewModel.pauseAllDownloads(context)
+                                scope.launch {
+                                    snackbarHostState.showSnackbar("다운로드가 일시중지되었습니다. 잡 설정을 변경할 수 있어요.")
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        ) {
+                            Icon(Icons.Default.Pause, contentDescription = null)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("전체 일시중지")
+                        }
+                    } else {
+                        FilledTonalButton(
+                            onClick = {
+                                scope.launch {
+                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                    if (jobs.any { it.isActive }) {
+                                        WorkScheduler.triggerImmediateDownload(context)
+                                        snackbarHostState.showSnackbar("동기화를 시작했어요")
+                                    } else {
+                                        snackbarHostState.showSnackbar("활성화된 잡이 없어요. 잡을 켜거나 추가해 주세요")
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("지금 동기화")
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.cancelAllDownloads(context)
+                            scope.launch {
+                                snackbarHostState.showSnackbar("전체 다운로드 큐가 취소되었습니다.")
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Stop, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("전체 큐 취소")
+                    }
+                }
             }
 
             if (jobs.isEmpty()) {
@@ -186,7 +256,13 @@ fun JobListScreen(
                             pendingCount = pendingCount,
                             onToggleActive = { viewModel.toggleJobActive(job) },
                             onClick = { onNavigateToEditJob(job.id) },
-                            onDelete = { viewModel.deleteJob(job) }
+                            onDelete = { viewModel.deleteJob(job) },
+                            onCancelDownloads = {
+                                viewModel.cancelJobDownloads(context, job)
+                                scope.launch {
+                                    snackbarHostState.showSnackbar("'${job.title}' 잡의 다운로드 큐가 취소되었습니다.")
+                                }
+                            }
                         )
                     }
                 }
@@ -201,9 +277,34 @@ fun JobItemCard(
     pendingCount: Int = 0,
     onToggleActive: () -> Unit,
     onClick: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onCancelDownloads: () -> Unit = {}
 ) {
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showCancelConfirm by remember { mutableStateOf(false) }
+
+    if (showCancelConfirm) {
+        AlertDialog(
+            onDismissRequest = { showCancelConfirm = false },
+            title = { Text("다운로드 취소") },
+            text = { Text("'${job.title}' 잡의 현재 대기 중인 모든 다운로드 태스크를 취소하시겠습니까? (이미 다운로드 완료된 파일은 유지됩니다)") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showCancelConfirm = false
+                        onCancelDownloads()
+                    }
+                ) {
+                    Text("대기 큐 취소", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCancelConfirm = false }) {
+                    Text("닫기")
+                }
+            }
+        )
+    }
 
     if (showDeleteConfirm) {
         AlertDialog(
@@ -316,8 +417,18 @@ fun JobItemCard(
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                if (pendingCount > 0) {
+                    TextButton(
+                        onClick = { showCancelConfirm = true },
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                    ) {
+                        Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.padding(end = 4.dp))
+                        Text("다운로드 취소")
+                    }
+                }
                 IconButton(onClick = { showDeleteConfirm = true }) {
                     Icon(Icons.Default.Delete, contentDescription = "삭제")
                 }

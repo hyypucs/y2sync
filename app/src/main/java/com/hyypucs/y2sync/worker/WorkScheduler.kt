@@ -73,6 +73,12 @@ object WorkScheduler {
         )
     }
 
+    fun cancelAllDownloads(context: Context) {
+        val workManager = WorkManager.getInstance(context)
+        workManager.cancelUniqueWork(DOWNLOAD_IMMEDIATE_WORK_NAME)
+        workManager.cancelUniqueWork(DOWNLOAD_PERIODIC_WORK_NAME)
+    }
+
     fun triggerImmediateCleanup(context: Context) {
         val cleanupRequest = OneTimeWorkRequestBuilder<CleanupWorker>().build()
         WorkManager.getInstance(context).enqueue(cleanupRequest)
