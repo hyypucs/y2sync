@@ -122,7 +122,12 @@ fun LocalDirectoryPickerDialog(
 
                 if (subDirectories.isEmpty()) {
                     Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                        Text("하위 디렉토리가 없습니다.", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "접근 가능한 하위 폴더가 없습니다.
+상단의 '시스템 폴더 선택기 열기'를 이용해 주세요.",
+                            style = MaterialTheme.typography.bodySmall,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
                     }
                 } else {
                     LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
