@@ -31,7 +31,9 @@ object WorkScheduler {
 
         workManager.enqueueUniquePeriodicWork(
             DOWNLOAD_PERIODIC_WORK_NAME,
-            ExistingPeriodicWorkPolicy.UPDATE,
+            // 앱 실행·부팅 때마다 호출되는데 UPDATE는 다음 실행 타이머를 매번 초기화해
+            // 정기 동기화가 계속 밀린다. 이미 등록돼 있으면 유지한다.
+            ExistingPeriodicWorkPolicy.KEEP,
             downloadRequest
         )
 
@@ -65,7 +67,8 @@ object WorkScheduler {
 
         WorkManager.getInstance(context).enqueueUniqueWork(
             DOWNLOAD_IMMEDIATE_WORK_NAME,
-            ExistingWorkPolicy.REPLACE,
+            // Wi-Fi가 흔들릴 때 REPLACE는 실행 중인 다운로드를 강제 취소해 처음부터 다시 받게 한다.
+            ExistingWorkPolicy.KEEP,
             downloadRequest
         )
     }

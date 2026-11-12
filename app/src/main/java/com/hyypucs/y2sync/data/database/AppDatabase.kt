@@ -25,7 +25,7 @@ import com.hyypucs.y2sync.data.model.WebDavServerEntity
         DownloadTaskEntity::class
     ],
     version = 3,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun webDavServerDao(): WebDavServerDao

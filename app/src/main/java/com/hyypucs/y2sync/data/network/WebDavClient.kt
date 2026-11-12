@@ -4,6 +4,7 @@ import com.hyypucs.y2sync.data.model.WebDavServerEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Credentials
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -120,8 +121,13 @@ class WebDavClient @Inject constructor() : RemoteStorageClient {
     }
 
     private fun buildFullUrl(baseUrl: String, path: String): String {
-        val base = baseUrl.trimEnd('/')
-        val rel = if (path.startsWith("/")) path else "/$path"
-        return "$base$rel"
+        // 경로를 문자열로 이어 붙이면 파일명의 '?', '#', 공백 등이 URL 구조를 깨뜨린다.
+        // HttpUrl 빌더로 세그먼트 단위 인코딩하며 결합한다.
+        val base = baseUrl.trim().trimEnd('/')
+        val parsed = base.toHttpUrlOrNull()
+            ?: return base + if (path.startsWith("/")) path else "/$path"
+        val builder = parsed.newBuilder()
+        path.split('/').filter { it.isNotEmpty() }.forEach { builder.addPathSegment(it) }
+        return builder.build().toString()
     }
 }

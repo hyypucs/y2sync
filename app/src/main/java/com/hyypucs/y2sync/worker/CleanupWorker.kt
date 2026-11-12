@@ -51,16 +51,23 @@ class CleanupWorker @AssistedInject constructor(
     }
 
     private suspend fun deleteSingleFile(file: DownloadedFileEntity, isEmergency: Boolean) {
-        try {
-            val uri = Uri.parse(file.localFileUri)
+        val uri = Uri.parse(file.localFileUri)
+        val deleted = try {
             if (file.isMediaStore) {
                 mediaStoreHelper.deleteMediaUri(uri)
             } else {
                 val docFile = DocumentFile.fromSingleUri(appContext, uri)
-                if (docFile != null && docFile.exists()) {
-                    docFile.delete()
+                when {
+                    docFile == null -> false
+                    !docFile.exists() -> true // 이미 없는 파일은 삭제된 것으로 간주
+                    else -> docFile.delete()
                 }
             }
+        } catch (_: Exception) {
+            false
+        }
+
+        if (deleted) {
             repository.markFileAsDeleted(file.id)
             val logType = if (isEmergency) "EMERGENCY_CLEANUP" else "DELETE"
             val message = if (isEmergency) {
@@ -69,8 +76,16 @@ class CleanupWorker @AssistedInject constructor(
                 "보관 만료 시간 도달로 로컬 파일 자동 삭제 완료 (구글포토 클라우드 보존)"
             }
             repository.insertLog(file.jobId, "자동 삭제 엔진", logType, file.fileName, message)
-        } catch (_: Exception) {
-            repository.markFileAsDeleted(file.id)
+        } else {
+            // 실제 삭제에 실패했는데 삭제됨으로 표시하면 파일만 남아 영구히 추적에서 벗어난다.
+            // 표시하지 않고 로그를 남겨 다음 주기에 재시도한다.
+            repository.insertLog(
+                file.jobId,
+                "자동 삭제 엔진",
+                "ERROR",
+                file.fileName,
+                "로컬 파일 자동 삭제 실패 — 다음 정리 주기에 재시도합니다"
+            )
         }
     }
 }

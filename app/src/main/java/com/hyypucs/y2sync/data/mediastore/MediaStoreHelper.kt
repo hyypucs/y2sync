@@ -6,6 +6,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.webkit.MimeTypeMap
+import java.io.File
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.InputStream
 import java.io.OutputStream
@@ -57,15 +59,25 @@ class MediaStoreHelper @Inject constructor(
                 "${Environment.DIRECTORY_PICTURES}/$subFolder"
             }
 
+            val ext = fileName.substringAfterLast('.', "").lowercase()
+            val mimeType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+                ?: if (isVideo) "video/mp4" else "image/jpeg"
             val contentValues = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-                put(
-                    MediaStore.MediaColumns.MIME_TYPE,
-                    if (isVideo) "video/*" else "image/*"
-                )
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
+                } else {
+                    // API 28 이하에는 RELATIVE_PATH가 없어 물리 경로(DATA)를 직접 지정해야 하위 폴더가 적용된다
+                    val baseDir = if (isVideo) {
+                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)
+                    } else {
+                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
+                    }
+                    val targetDir = File(baseDir, subFolder).apply { if (!exists()) mkdirs() }
+                    @Suppress("DEPRECATION")
+                    put(MediaStore.MediaColumns.DATA, File(targetDir, fileName).absolutePath)
                 }
             }
 
@@ -77,6 +89,9 @@ class MediaStoreHelper @Inject constructor(
             val mode = if (append) "wa" else "w"
             val outputStream: OutputStream? = resolver.openOutputStream(itemUri, mode)
             if (outputStream == null) {
+                if (existingUri == null) {
+                    try { resolver.delete(itemUri, null, null) } catch (_: Exception) {}
+                }
                 return Pair(null, 0L)
             }
 
@@ -87,10 +102,13 @@ class MediaStoreHelper @Inject constructor(
                     out.write(buffer, 0, bytesRead)
                     totalCopied += bytesRead
 
-                    // 취소/네트워크 단절 체크
+                    // 취소/네트워크 단절 체크: 중단된 복사는 실패로 처리한다
                     if (onProgress != null && !onProgress(totalCopied)) {
                         out.flush()
-                        return Pair(itemUri, totalCopied)
+                        if (existingUri == null) {
+                            try { resolver.delete(itemUri, null, null) } catch (_: Exception) {}
+                        }
+                        return Pair(null, totalCopied)
                     }
                 }
                 out.flush()
@@ -104,7 +122,12 @@ class MediaStoreHelper @Inject constructor(
             }
             return Pair(itemUri, totalCopied)
         } catch (_: Exception) {
-            return Pair(itemUri, totalCopied)
+            // 쓰기 실패 시 부분 파일을 성공으로 반환하면 손상된 미디어가 완료 처리된다.
+            // 새로 만든 항목은 행 자체를 지우고 실패(null)로 반환한다.
+            if (existingUri == null) {
+                try { resolver.delete(itemUri, null, null) } catch (_: Exception) {}
+            }
+            return Pair(null, totalCopied)
         }
     }
 
