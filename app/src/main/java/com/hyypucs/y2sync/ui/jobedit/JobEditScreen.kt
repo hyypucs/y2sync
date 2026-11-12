@@ -482,6 +482,37 @@ fun JobEditScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            // 중복 파일 처리 정책
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text("로컬 중복 파일 처리 정책", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "다운로드 이력이 없더라도 기기(갤러리/폴더)에 동일 파일이 이미 존재할 때 동작을 결정합니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = state.duplicateStrategy == "SKIP",
+                            onClick = { viewModel.onDuplicateStrategyChange("SKIP") },
+                            label = { Text("스킵 (크기 일치 시 완료 처리)") }
+                        )
+                        FilterChip(
+                            selected = state.duplicateStrategy == "OVERWRITE",
+                            onClick = { viewModel.onDuplicateStrategyChange("OVERWRITE") },
+                            label = { Text("기존 파일 삭제 후 덮어쓰기") }
+                        )
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(4.dp))
             Text("네트워크 조건별 일일 다운로드 제한 정책", style = MaterialTheme.typography.titleMedium)
 

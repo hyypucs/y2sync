@@ -45,6 +45,8 @@ data class DownloadJobEntity(
     val cellularDailyMaxCount: Int = 100, // 모바일 일일 최대 다운로드 개수 (기본 100개, 0 = 무제한)
     @ColumnInfo(name = "min_free_storage_mb")
     val minFreeStorageMb: Long = 1024L, // 기기 최소 보장 잔여 용량 (기본 1024MB = 1GB)
+    @ColumnInfo(name = "duplicate_strategy", defaultValue = "SKIP")
+    val duplicateStrategy: String = "SKIP", // "SKIP" (로컬 존재 시 스킵 및 완료 처리) 또는 "OVERWRITE" (기존 파일 삭제 후 덮어쓰기)
     @ColumnInfo(name = "auto_delete_hours")
     val autoDeleteHours: Int = 48, // 0 = 삭제 안함 (기본 48시간 유예)
     @ColumnInfo(name = "auto_scan_interval_minutes")

@@ -194,6 +194,42 @@ class DownloadWorker @AssistedInject constructor(
                     if (!isSupportedMediaFile(res.name)) continue
                     if (repository.isFileAlreadyDownloaded(job.id, res.path)) continue
 
+                    // 로컬 파일 중복 체크 (DB에 없으나 기기 내 동일 파일이 이미 존재하는 경우)
+                    if (job.duplicateStrategy == "SKIP") {
+                        val existingLocal = if (job.saveToMediaStore) {
+                            mediaStoreHelper.findExistingMedia(res.name, job.mediaStoreSubfolder.ifBlank { "y2sync" })
+                        } else null
+
+                        if (existingLocal != null && (res.contentLength <= 0L || existingLocal.size == res.contentLength)) {
+                            // 크기가 같거나 검증 완료된 경우 다운로드 건너뛰고 DB에 완료 등록
+                            val expireAt = if (job.autoDeleteHours > 0) {
+                                System.currentTimeMillis() + (job.autoDeleteHours.toLong() * 3600 * 1000)
+                            } else 0L
+
+                            repository.insertDownloadedFile(
+                                DownloadedFileEntity(
+                                    jobId = job.id,
+                                    remotePath = res.path,
+                                    localFileUri = existingLocal.uri.toString(),
+                                    fileName = res.name,
+                                    fileSize = existingLocal.size,
+                                    isMediaStore = job.saveToMediaStore,
+                                    downloadedAt = System.currentTimeMillis(),
+                                    expireAt = expireAt,
+                                    isDeleted = false
+                                )
+                            )
+                            repository.insertLog(
+                                job.id,
+                                job.title,
+                                "DOWNLOAD",
+                                res.name,
+                                "기기에 동일 파일 이미 존재 (스킵 정책 적용) -> 로컬 등록 완료"
+                            )
+                            continue
+                        }
+                    }
+
                     val existingTask = repository.getTaskByRemotePath(job.id, res.path)
                     if (existingTask == null) {
                         repository.saveOrUpdateTask(
@@ -480,6 +516,14 @@ class DownloadWorker @AssistedInject constructor(
             }
 
             val remoteTimestampMs = if (job.preserveTimestamp) parseRemoteLastModified(res.lastModified) else null
+
+            // 덮어쓰기 모드(OVERWRITE)이거나 동일 파일이 MediaStore에 남아있을 경우 중복 (1) 생성을 막기 위해 기존 항목 정리
+            if (job.saveToMediaStore) {
+                val existing = mediaStoreHelper.findExistingMedia(res.name, job.mediaStoreSubfolder.ifBlank { "y2sync" })
+                if (existing != null) {
+                    mediaStoreHelper.deleteMediaUri(existing.uri)
+                }
+            }
 
             val finalUriString = if (job.saveToMediaStore) {
                 FileInputStream(tempFile).use { fis ->

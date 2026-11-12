@@ -30,6 +30,7 @@ data class JobEditUiState(
     val cellularDailyMaxMb: String = "500",
     val cellularDailyMaxCount: String = "100",
     val minFreeStorageMb: String = "1024",
+    val duplicateStrategy: String = "SKIP", // "SKIP" or "OVERWRITE"
     val autoDeleteHours: String = "48",
     val autoScanIntervalMinutes: String = "60",
     val serverName: String = "",
@@ -93,6 +94,7 @@ class JobEditViewModel @Inject constructor(
                         cellularDailyMaxMb = job.cellularDailyMaxMb.toString(),
                         cellularDailyMaxCount = job.cellularDailyMaxCount.toString(),
                         minFreeStorageMb = job.minFreeStorageMb.toString(),
+                        duplicateStrategy = job.duplicateStrategy,
                         autoDeleteHours = job.autoDeleteHours.toString(),
                         autoScanIntervalMinutes = job.autoScanIntervalMinutes.toString(),
                         serverName = server?.name.orEmpty(),
@@ -120,6 +122,7 @@ class JobEditViewModel @Inject constructor(
     fun onCellularDailyMaxMbChange(v: String) { _uiState.value = _uiState.value.copy(cellularDailyMaxMb = v) }
     fun onCellularDailyMaxCountChange(v: String) { _uiState.value = _uiState.value.copy(cellularDailyMaxCount = v) }
     fun onMinFreeStorageMbChange(v: String) { _uiState.value = _uiState.value.copy(minFreeStorageMb = v) }
+    fun onDuplicateStrategyChange(v: String) { _uiState.value = _uiState.value.copy(duplicateStrategy = v) }
     fun onAutoDeleteHoursChange(v: String) { _uiState.value = _uiState.value.copy(autoDeleteHours = v) }
     fun onAutoScanIntervalMinutesChange(v: String) { _uiState.value = _uiState.value.copy(autoScanIntervalMinutes = v) }
 
@@ -212,6 +215,7 @@ class JobEditViewModel @Inject constructor(
                 cellularDailyMaxMb = state.cellularDailyMaxMb.toLongOrNull() ?: 0L,
                 cellularDailyMaxCount = state.cellularDailyMaxCount.toIntOrNull() ?: 0,
                 minFreeStorageMb = state.minFreeStorageMb.toLongOrNull() ?: 1024L,
+                duplicateStrategy = state.duplicateStrategy,
                 autoDeleteHours = state.autoDeleteHours.toIntOrNull() ?: 0,
                 autoScanIntervalMinutes = state.autoScanIntervalMinutes.toIntOrNull() ?: 60,
                 isActive = true

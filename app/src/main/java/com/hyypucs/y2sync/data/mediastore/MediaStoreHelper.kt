@@ -152,4 +152,50 @@ class MediaStoreHelper @Inject constructor(
             false
         }
     }
+
+    data class ExistingMediaInfo(
+        val uri: Uri,
+        val size: Long
+    )
+
+    fun findExistingMedia(fileName: String, subFolder: String): ExistingMediaInfo? {
+        val isVideo = isVideoFile(fileName)
+        val resolver = context.contentResolver
+        val collectionUri: Uri = if (isVideo) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+            } else {
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            }
+        } else {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+            } else {
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            }
+        }
+
+        val projection = arrayOf(
+            MediaStore.MediaColumns._ID,
+            MediaStore.MediaColumns.SIZE,
+            MediaStore.MediaColumns.DISPLAY_NAME
+        )
+        val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ?"
+        val selectionArgs = arrayOf(fileName)
+
+        return try {
+            resolver.query(collectionUri, projection, selection, selectionArgs, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idIndex = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+                    val sizeIndex = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
+                    val id = cursor.getLong(idIndex)
+                    val size = cursor.getLong(sizeIndex)
+                    val itemUri = Uri.withAppendedPath(collectionUri, id.toString())
+                    ExistingMediaInfo(itemUri, size)
+                } else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
 }
