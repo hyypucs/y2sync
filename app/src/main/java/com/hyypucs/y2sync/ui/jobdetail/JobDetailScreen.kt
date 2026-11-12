@@ -1,0 +1,321 @@
+package com.hyypucs.y2sync.ui.jobdetail
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.hyypucs.y2sync.data.model.DownloadTaskEntity
+import com.hyypucs.y2sync.data.model.DownloadedFileEntity
+import com.hyypucs.y2sync.data.model.SyncLogEntity
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun JobDetailScreen(
+    viewModel: JobDetailViewModel,
+    onNavigateBack: () -> Unit,
+    onNavigateToEdit: (Long) -> Unit
+) {
+    val job by viewModel.job.collectAsState()
+    val pendingCount by viewModel.pendingCount.collectAsState()
+    val completedCount by viewModel.completedCount.collectAsState()
+    val activeTask by viewModel.activeDownloadingTask.collectAsState()
+    val tasks by viewModel.tasks.collectAsState()
+    val downloadedFiles by viewModel.downloadedFiles.collectAsState()
+    val logs by viewModel.jobLogs.collectAsState()
+
+    var selectedTabIndex by remember { mutableIntStateOf(0) }
+    val tabTitles = listOf("진행/대기 ($pendingCount)", "완료 ($completedCount)", "로그 (${logs.size})")
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(job?.title ?: "잡 상세") },
+                navigationIcon = {
+                    IconButton(onClick = onNavigateBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "뒤로가기")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { job?.let { onNavigateToEdit(it.id) } }) {
+                        Icon(Icons.Default.Edit, contentDescription = "설정 편집")
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            // 요약 헤더 카드
+            val totalScheduled = completedCount + pendingCount
+            val overallProgress = if (totalScheduled > 0) completedCount.toFloat() / totalScheduled else 0f
+            val percentText = (overallProgress * 100).toInt()
+
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("동기화 진행 현황", style = MaterialTheme.typography.labelMedium)
+                            Text(
+                                "$completedCount / $totalScheduled 건 완료 ($percentText%)",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                        }
+                        Switch(
+                            checked = job?.isActive == true,
+                            onCheckedChange = { viewModel.toggleJobActive() }
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LinearProgressIndicator(
+                        progress = { overallProgress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                    )
+
+                    // 현재 다운로드 중인 파일 표시
+                    activeTask?.let { task ->
+                        Spacer(modifier = Modifier.height(12.dp))
+                        val taskProgress = if (task.totalBytes > 0) task.downloadedBytes.toFloat() / task.totalBytes else 0f
+                        val taskPercent = (taskProgress * 100).toInt()
+                        val currentMb = "%.1f".format(task.downloadedBytes / (1024.0 * 1024.0))
+                        val totalMb = "%.1f".format(task.totalBytes / (1024.0 * 1024.0))
+
+                        Text(
+                            text = "현재 다운로드 중: ${task.fileName}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        LinearProgressIndicator(
+                            progress = { taskProgress },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp),
+                            color = MaterialTheme.colorScheme.tertiary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "$currentMb MB / $totalMb MB ($taskPercent%)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            // 탭 레이아웃
+            TabRow(selectedTabIndex = selectedTabIndex) {
+                tabTitles.forEachIndexed { index, title ->
+                    Tab(
+                        selected = selectedTabIndex == index,
+                        onClick = { selectedTabIndex = index },
+                        text = { Text(title) }
+                    )
+                }
+            }
+
+            when (selectedTabIndex) {
+                0 -> PendingTasksList(tasks)
+                1 -> CompletedFilesList(downloadedFiles)
+                2 -> JobLogsList(logs)
+            }
+        }
+    }
+}
+
+@Composable
+fun PendingTasksList(tasks: List<DownloadTaskEntity>) {
+    if (tasks.isEmpty()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(32.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("대기 중이거나 진행 중인 다운로드 태스크가 없습니다.")
+        }
+    } else {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(tasks, key = { it.id }) { task ->
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                task.fileName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f)
+                            )
+                            val statusColor = when (task.status) {
+                                "DOWNLOADING" -> MaterialTheme.colorScheme.primary
+                                "PAUSED" -> MaterialTheme.colorScheme.tertiary
+                                else -> MaterialTheme.colorScheme.outline
+                            }
+                            Text(
+                                task.status,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = statusColor
+                            )
+                        }
+                        val totalMb = "%.1f".format(task.totalBytes / (1024.0 * 1024.0))
+                        val currentMb = "%.1f".format(task.downloadedBytes / (1024.0 * 1024.0))
+                        Text(
+                            "$currentMb MB / $totalMb MB",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CompletedFilesList(files: List<DownloadedFileEntity>) {
+    if (files.isEmpty()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(32.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("다운로드 완료된 파일이 없습니다.")
+        }
+    } else {
+        val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(files, key = { it.id }) { file ->
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Default.CheckCircle,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(end = 12.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(file.fileName, style = MaterialTheme.typography.bodyMedium)
+                            val sizeMb = "%.2f".format(file.fileSize / (1024.0 * 1024.0))
+                            Text(
+                                "$sizeMb MB · ${dateFormat.format(Date(file.downloadedAt))}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun JobLogsList(logs: List<SyncLogEntity>) {
+    if (logs.isEmpty()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(32.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("기록된 동기화 로그가 없습니다.")
+        }
+    } else {
+        val dateFormat = remember { SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault()) }
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(logs, key = { it.id }) { log ->
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                log.logType,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = when (log.logType) {
+                                    "ERROR" -> MaterialTheme.colorScheme.error
+                                    "WARNING" -> MaterialTheme.colorScheme.tertiary
+                                    else -> MaterialTheme.colorScheme.primary
+                                }
+                            )
+                            Text(
+                                dateFormat.format(Date(log.timestamp)),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.outline
+                            )
+                        }
+                        if (log.fileName.isNotBlank()) {
+                            Text(
+                                log.fileName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(vertical = 2.dp)
+                            )
+                        }
+                        Text(
+                            log.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

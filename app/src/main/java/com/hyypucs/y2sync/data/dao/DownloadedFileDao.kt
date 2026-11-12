@@ -13,6 +13,9 @@ interface DownloadedFileDao {
     @Query("SELECT * FROM downloaded_files WHERE job_id = :jobId ORDER BY downloaded_at DESC")
     fun getFilesByJobFlow(jobId: Long): Flow<List<DownloadedFileEntity>>
 
+    @Query("SELECT COUNT(*) FROM downloaded_files WHERE job_id = :jobId AND is_deleted = 0")
+    fun getCompletedFileCountFlow(jobId: Long): Flow<Int>
+
     @Query("SELECT EXISTS(SELECT 1 FROM downloaded_files WHERE job_id = :jobId AND remote_path = :remotePath)")
     suspend fun isFileAlreadyDownloaded(jobId: Long, remotePath: String): Boolean
 

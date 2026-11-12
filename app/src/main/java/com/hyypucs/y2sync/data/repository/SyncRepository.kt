@@ -96,6 +96,18 @@ class SyncRepository @Inject constructor(
     fun getPendingTaskCountFlow(jobId: Long): Flow<Int> =
         taskDao.getPendingTaskCountFlow(jobId)
 
+    fun getActiveDownloadingTaskForJobFlow(jobId: Long): Flow<DownloadTaskEntity?> =
+        taskDao.getActiveDownloadingTaskForJobFlow(jobId)
+
+    fun getTasksByJobFlow(jobId: Long): Flow<List<DownloadTaskEntity>> =
+        taskDao.getTasksByJobFlow(jobId)
+
+    fun getCompletedFileCountFlow(jobId: Long): Flow<Int> =
+        fileDao.getCompletedFileCountFlow(jobId)
+
+    fun getLogsByJobFlow(jobId: Long, limit: Int = 100): Flow<List<SyncLogEntity>> =
+        syncLogDao.getLogsByJobFlow(jobId, limit)
+
     suspend fun getAllUnfinishedTasks(): List<DownloadTaskEntity> =
         taskDao.getAllUnfinishedTasks()
 

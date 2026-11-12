@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Pause
@@ -39,6 +40,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -69,6 +71,7 @@ import com.hyypucs.y2sync.worker.WorkScheduler
 fun JobListScreen(
     viewModel: JobListViewModel,
     onNavigateToAddJob: () -> Unit,
+    onNavigateToDetailJob: (Long) -> Unit,
     onNavigateToEditJob: (Long) -> Unit,
     onNavigateToLogs: () -> Unit
 ) {
@@ -287,11 +290,19 @@ fun JobListScreen(
                     items(jobs, key = { it.id }) { job ->
                         val pendingFlow = remember(job.id) { viewModel.getPendingTaskCountFlow(job.id) }
                         val pendingCount by pendingFlow.collectAsState(initial = 0)
+                        val completedFlow = remember(job.id) { viewModel.getCompletedFileCountFlow(job.id) }
+                        val completedCount by completedFlow.collectAsState(initial = 0)
+                        val activeTaskFlow = remember(job.id) { viewModel.getActiveDownloadingTaskForJobFlow(job.id) }
+                        val activeTask by activeTaskFlow.collectAsState(initial = null)
+
                         JobItemCard(
                             job = job,
                             pendingCount = pendingCount,
+                            completedCount = completedCount,
+                            activeTask = activeTask,
                             onToggleActive = { viewModel.toggleJobActive(job) },
-                            onClick = { onNavigateToEditJob(job.id) },
+                            onClick = { onNavigateToDetailJob(job.id) },
+                            onEdit = { onNavigateToEditJob(job.id) },
                             onDelete = { viewModel.deleteJob(job) },
                             onCancelDownloads = {
                                 viewModel.cancelJobDownloads(context, job)
@@ -311,8 +322,11 @@ fun JobListScreen(
 fun JobItemCard(
     job: DownloadJobEntity,
     pendingCount: Int = 0,
+    completedCount: Int = 0,
+    activeTask: com.hyypucs.y2sync.data.model.DownloadTaskEntity? = null,
     onToggleActive: () -> Unit,
     onClick: () -> Unit,
+    onEdit: () -> Unit,
     onDelete: () -> Unit,
     onCancelDownloads: () -> Unit = {}
 ) {
@@ -402,9 +416,11 @@ fun JobItemCard(
                             }
                         }
                     }
-                    if (pendingCount > 0) {
+                    if (pendingCount > 0 || completedCount > 0) {
+                        val total = completedCount + pendingCount
+                        val percent = if (total > 0) (completedCount * 100 / total) else 0
                         Text(
-                            "대기 큐: ${pendingCount}개 파일 다운로드 대기 중",
+                            "완료 ${completedCount}개 / 총 ${total}개 (${percent}%)",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -418,6 +434,24 @@ fun JobItemCard(
                     }
                 )
             }
+            activeTask?.let { task ->
+                Spacer(modifier = Modifier.height(8.dp))
+                val taskProgress = if (task.totalBytes > 0) task.downloadedBytes.toFloat() / task.totalBytes else 0f
+                val taskPercent = (taskProgress * 100).toInt()
+                val currentMb = "%.1f".format(task.downloadedBytes / (1024.0 * 1024.0))
+                val totalMb = "%.1f".format(task.totalBytes / (1024.0 * 1024.0))
+                Text(
+                    text = "다운로드 중: ${task.fileName} ($currentMb / $totalMb MB, $taskPercent%)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                LinearProgressIndicator(
+                    progress = { taskProgress },
+                    modifier = Modifier.fillMaxWidth().height(4.dp)
+                )
+            }
+
             Spacer(modifier = Modifier.height(8.dp))
             val detailColor = if (job.isActive) {
                 MaterialTheme.colorScheme.onSurface
@@ -464,6 +498,9 @@ fun JobItemCard(
                         Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.padding(end = 4.dp))
                         Text("다운로드 취소")
                     }
+                }
+                IconButton(onClick = onEdit) {
+                    Icon(Icons.Default.Edit, contentDescription = "잡 설정 편집")
                 }
                 IconButton(onClick = { showDeleteConfirm = true }) {
                     Icon(Icons.Default.Delete, contentDescription = "삭제")

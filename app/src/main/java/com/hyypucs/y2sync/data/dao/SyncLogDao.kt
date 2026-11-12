@@ -15,6 +15,9 @@ interface SyncLogDao {
     @Query("SELECT * FROM sync_logs WHERE log_type = :logType ORDER BY timestamp DESC LIMIT :limit")
     fun getLogsByTypeFlow(logType: String, limit: Int = 200): Flow<List<SyncLogEntity>>
 
+    @Query("SELECT * FROM sync_logs WHERE job_id = :jobId ORDER BY timestamp DESC LIMIT :limit")
+    fun getLogsByJobFlow(jobId: Long, limit: Int = 100): Flow<List<SyncLogEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertLog(log: SyncLogEntity): Long
 

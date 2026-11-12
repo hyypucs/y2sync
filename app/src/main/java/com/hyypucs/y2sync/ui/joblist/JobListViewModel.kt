@@ -32,6 +32,12 @@ class JobListViewModel @Inject constructor(
     fun getPendingTaskCountFlow(jobId: Long): kotlinx.coroutines.flow.Flow<Int> =
         repository.getPendingTaskCountFlow(jobId)
 
+    fun getCompletedFileCountFlow(jobId: Long): kotlinx.coroutines.flow.Flow<Int> =
+        repository.getCompletedFileCountFlow(jobId)
+
+    fun getActiveDownloadingTaskForJobFlow(jobId: Long): kotlinx.coroutines.flow.Flow<DownloadTaskEntity?> =
+        repository.getActiveDownloadingTaskForJobFlow(jobId)
+
     fun toggleJobActive(job: DownloadJobEntity) {
         viewModelScope.launch {
             repository.updateJobActiveStatus(job.id, !job.isActive)
