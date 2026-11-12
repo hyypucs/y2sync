@@ -46,6 +46,8 @@ class SftpStorageClient @Inject constructor(
         override fun remove(host: String?, type: String?) {}
         override fun remove(host: String?, type: String?, key: ByteArray?) {}
         override fun getKnownHostsRepositoryID(): String = "y2sync-tofu-$serverId"
+        override fun getHostKey(): Array<HostKey> = emptyArray()
+        override fun getHostKey(host: String?, type: String?): Array<HostKey> = emptyArray()
     }
 
     private fun extractHost(baseUrl: String): String {
