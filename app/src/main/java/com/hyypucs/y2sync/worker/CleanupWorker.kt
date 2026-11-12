@@ -9,6 +9,7 @@ import androidx.work.WorkerParameters
 import com.hyypucs.y2sync.data.mediastore.MediaStoreHelper
 import com.hyypucs.y2sync.data.model.DownloadedFileEntity
 import com.hyypucs.y2sync.data.repository.SyncRepository
+import com.hyypucs.y2sync.data.storage.DeviceConditionTracker
 import com.hyypucs.y2sync.data.storage.StorageSafetyManager
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -21,16 +22,33 @@ class CleanupWorker @AssistedInject constructor(
     @Assisted workerParams: WorkerParameters,
     private val repository: SyncRepository,
     private val mediaStoreHelper: MediaStoreHelper,
-    private val storageSafetyManager: StorageSafetyManager
+    private val storageSafetyManager: StorageSafetyManager,
+    private val deviceConditionTracker: DeviceConditionTracker
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val currentTime = System.currentTimeMillis()
 
         // 1. 만료 시간 경과 파일 자동 삭제
+        // 안전장치: 구글포토 백업 가능 조건(Wi-Fi + 충전 이력) 검증
+        val isSafeCondition = deviceConditionTracker.isSafeForBackupRetention()
+
         val expiredFiles = repository.getExpiredFiles(currentTime, limit = 100)
         for (file in expiredFiles) {
             if (isStopped) break
+
+            // 구글포토 연동(isMediaStore) 파일의 경우, 최근 Wi-Fi + 충전 이력이 전혀 없으면 구글포토 백업 미완료 위험이 있으므로 연기
+            if (file.isMediaStore && !isSafeCondition) {
+                repository.insertLog(
+                    file.jobId,
+                    "자동 삭제 엔진",
+                    "WARNING",
+                    file.fileName,
+                    "구글포토 백업 안전 조건(최근 Wi-Fi+충전 이력) 미충족으로 삭제를 보류하고 다음 주기로 연기합니다."
+                )
+                continue
+            }
+
             deleteSingleFile(file, isEmergency = false)
         }
 
@@ -71,11 +89,18 @@ class CleanupWorker @AssistedInject constructor(
             repository.markFileAsDeleted(file.id)
             val logType = if (isEmergency) "EMERGENCY_CLEANUP" else "DELETE"
             val message = if (isEmergency) {
-                "기기 저장공간 부족으로 비상 조기 삭제 완료"
+                "기기 저장공간 부족으로 비상 조기 삭제 완료 (필요 시 로그에서 언제든 재다운로드 가능)"
             } else {
-                "보관 만료 시간 도달로 로컬 파일 자동 삭제 완료 (구글포토 클라우드 보존)"
+                "보관 만료 시간 도달로 로컬 파일 자동 삭제 완료 (구글포토 클라우드 보존 / 원본 재다운로드 가능)"
             }
-            repository.insertLog(file.jobId, "자동 삭제 엔진", logType, file.fileName, message)
+            repository.insertLog(
+                file.jobId,
+                "자동 삭제 엔진",
+                logType,
+                file.fileName,
+                message,
+                remotePath = file.remotePath
+            )
         } else {
             // 실제 삭제에 실패했는데 삭제됨으로 표시하면 파일만 남아 영구히 추적에서 벗어난다.
             // 표시하지 않고 로그를 남겨 다음 주기에 재시도한다.
@@ -84,7 +109,8 @@ class CleanupWorker @AssistedInject constructor(
                 "자동 삭제 엔진",
                 "ERROR",
                 file.fileName,
-                "로컬 파일 자동 삭제 실패 — 다음 정리 주기에 재시도합니다"
+                "로컬 파일 자동 삭제 실패 — 다음 정리 주기에 재시도합니다",
+                remotePath = file.remotePath
             )
         }
     }

@@ -7,6 +7,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import com.hyypucs.y2sync.data.storage.DeviceConditionTracker
 import com.hyypucs.y2sync.worker.WorkScheduler
 
 class BootReceiver : BroadcastReceiver() {
@@ -23,7 +24,8 @@ object NetworkMonitor {
 
     fun register(context: Context) {
         if (isRegistered) return
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val tracker = DeviceConditionTracker(context.applicationContext)
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
         val request = NetworkRequest.Builder()
             .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
             .build()
@@ -31,7 +33,8 @@ object NetworkMonitor {
         try {
             cm.registerNetworkCallback(request, object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
-                    // Wi-Fi 연결 감지 시 중단되었던 다운로드 Worker 즉시 재개 트리거
+                    // Wi-Fi 연결 감지 시 상태 기록 및 다운로드 Worker 즉시 재개 트리거
+                    tracker.checkAndRecordCondition()
                     WorkScheduler.triggerImmediateDownload(context, wifiOnly = true)
                 }
             })
