@@ -231,7 +231,8 @@ class DownloadWorker @AssistedInject constructor(
                                 job.title,
                                 "DOWNLOAD",
                                 cleanName,
-                                "기기에 동일 파일 이미 존재 (스킵 정책 적용) -> 로컬 등록 완료 (다운로드 스킵)"
+                                "기기에 동일 파일 이미 존재 (스킵 정책 적용) -> 로컬 등록 완료 (다운로드 스킵)",
+                                remotePath = res.path
                             )
                             continue
                         }
@@ -338,7 +339,8 @@ class DownloadWorker @AssistedInject constructor(
                         job.title,
                         "DOWNLOAD",
                         cleanTaskName,
-                        "기기에 동일 파일 이미 존재 (스킵 정책 적용) -> 로컬 등록 완료 (대기열에서 완료탭으로 전환)"
+                        "기기에 동일 파일 이미 존재 (스킵 정책 적용) -> 로컬 등록 완료 (대기열에서 완료탭으로 전환)",
+                        remotePath = task.remotePath
                     )
                     continue
                 }
@@ -400,6 +402,7 @@ class DownloadWorker @AssistedInject constructor(
             )
 
             val outcome = downloadFileWithTaskResume(server, pass, res, localDir, job, task)
+            val cleanFileName = com.hyypucs.y2sync.data.network.EncodingUtils.sanitizeFileName(task.fileName)
 
             // 데이터 사용량 및 건수 통계 반영
             val bytesUsed = if (isCellularNow) outcome.transferredBytes else 0L
@@ -434,7 +437,7 @@ class DownloadWorker @AssistedInject constructor(
                     job.id,
                     job.title,
                     "DOWNLOAD",
-                    task.fileName,
+                    cleanFileName,
                     "$verb ($sizeMb MB) [$netTag / ${server.protocol}] -> ${if (job.saveToMediaStore) "구글포토 미디어스토어" else "로컬 폴더"}",
                     remotePath = task.remotePath
                 )

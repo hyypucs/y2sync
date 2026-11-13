@@ -428,8 +428,9 @@ fun JobLogsList(logs: List<SyncLogEntity>) {
                             )
                         }
                         if (log.fileName.isNotBlank()) {
+                            val displayPath = if (log.remotePath.isNotBlank()) log.remotePath else log.fileName
                             Text(
-                                log.fileName,
+                                EncodingUtils.sanitizeFileName(displayPath),
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.padding(vertical = 2.dp)
                             )
