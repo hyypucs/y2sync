@@ -3,7 +3,9 @@ package com.hyypucs.y2sync.worker
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -456,11 +458,22 @@ class DownloadWorker @AssistedInject constructor(
         if (!cacheDir.exists()) cacheDir.mkdirs()
         // 파일명은 서버가 주는 값이라 경로 구분자가 섞이면 임시 폴더 밖으로 나갈 수 있어 제거한다
         val safeName = res.name.replace(Regex("[/\\\\]"), "_")
+        val cleanDisplayName = com.hyypucs.y2sync.data.network.EncodingUtils.sanitizeFileName(res.name)
         val tempFile = File(cacheDir, "${task.id}_${safeName}.part")
         var transferredBytes = 0L
 
         return try {
-            setForeground(createForegroundInfo("다운로드 중 [${server.protocol}] (${task.downloadedBytes * 100 / maxOf(1L, task.totalBytes)}%): ${res.name}"))
+            val initialDownloaded = if (tempFile.exists()) tempFile.length() else task.downloadedBytes
+            val initialMb = String.format(Locale.US, "%.1f", initialDownloaded / (1024.0 * 1024.0))
+            val totalMb = String.format(Locale.US, "%.1f", task.totalBytes / (1024.0 * 1024.0))
+            setForeground(
+                createForegroundInfo(
+                    content = cleanDisplayName,
+                    subText = "$initialMb / $totalMb MB [${server.protocol}]",
+                    progressCurrent = initialDownloaded,
+                    progressMax = task.totalBytes
+                )
+            )
 
             var currentDownloaded = if (tempFile.exists()) tempFile.length() else 0L
             repository.updateTaskProgress(task.id, currentDownloaded, "DOWNLOADING")
@@ -517,6 +530,7 @@ class DownloadWorker @AssistedInject constructor(
                         val buffer = ByteArray(8192)
                         var bytesRead: Int
                         var writtenSinceUpdate = 0L
+                        var lastNotificationTime = System.currentTimeMillis()
 
                         while (input.read(buffer).also { bytesRead = it } != -1) {
                             out.write(buffer, 0, bytesRead)
@@ -525,18 +539,36 @@ class DownloadWorker @AssistedInject constructor(
 
                             // 네트워크 상태 확인은 매 8KB가 아니라 진행 갱신 주기(128KB)에 맞춰 수행
                             if (writtenSinceUpdate >= 128 * 1024) {
+                                val currentLen = tempFile.length()
+                                val now = System.currentTimeMillis()
+                                if (now - lastNotificationTime >= 1000L) {
+                                    val currentMb = String.format(Locale.US, "%.1f", currentLen / (1024.0 * 1024.0))
+                                    val totalMb = String.format(Locale.US, "%.1f", task.totalBytes / (1024.0 * 1024.0))
+                                    try {
+                                        setForeground(
+                                            createForegroundInfo(
+                                                content = cleanDisplayName,
+                                                subText = "$currentMb / $totalMb MB [${server.protocol}]",
+                                                progressCurrent = currentLen,
+                                                progressMax = task.totalBytes
+                                            )
+                                        )
+                                    } catch (_: Exception) {}
+                                    lastNotificationTime = now
+                                }
+
                                 if (!job.allowCellular && !isCurrentWifiConnected()) {
                                     wifiDisconnected = true
-                                    repository.updateTaskProgress(task.id, tempFile.length(), "PAUSED")
+                                    repository.updateTaskProgress(task.id, currentLen, "PAUSED")
                                     out.flush()
                                     return DownloadOutcome(false, transferredBytes)
                                 }
                                 if (isStopped) {
-                                    repository.updateTaskProgress(task.id, tempFile.length(), "PAUSED")
+                                    repository.updateTaskProgress(task.id, currentLen, "PAUSED")
                                     out.flush()
                                     return DownloadOutcome(false, transferredBytes)
                                 }
-                                repository.updateTaskProgress(task.id, tempFile.length(), "DOWNLOADING")
+                                repository.updateTaskProgress(task.id, currentLen, "DOWNLOADING")
                                 writtenSinceUpdate = 0L
                             }
                         }
@@ -693,13 +725,42 @@ class DownloadWorker @AssistedInject constructor(
         manager?.notify(1002, notif)
     }
 
-    private fun createForegroundInfo(content: String): ForegroundInfo {
-        val notification: Notification = NotificationCompat.Builder(appContext, CHANNEL_ID)
-            .setContentTitle("y2sync 미디어 다운로더")
+    private fun createForegroundInfo(
+        content: String,
+        subText: String? = null,
+        progressCurrent: Long = 0L,
+        progressMax: Long = 0L
+    ): ForegroundInfo {
+        val intent = Intent(appContext, com.hyypucs.y2sync.MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            appContext,
+            0,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = NotificationCompat.Builder(appContext, CHANNEL_ID)
+            .setContentTitle("y2sync 미디어 동기화")
             .setContentText(content)
             .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentIntent(pendingIntent)
             .setOngoing(true)
-            .build()
+            .setOnlyAlertOnce(true)
+
+        if (!subText.isNullOrBlank()) {
+            builder.setSubText(subText)
+        }
+
+        if (progressMax > 0L) {
+            val progressPercent = ((progressCurrent * 100) / progressMax).toInt().coerceIn(0, 100)
+            builder.setProgress(100, progressPercent, false)
+        } else if (progressCurrent > 0L) {
+            builder.setProgress(0, 0, true)
+        }
+
+        val notification: Notification = builder.build()
 
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ForegroundInfo(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
