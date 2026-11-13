@@ -561,10 +561,12 @@ class DownloadWorker @AssistedInject constructor(
             }
 
             val remoteTimestampMs = if (job.preserveTimestamp) parseRemoteLastModified(res.lastModified) else null
+            val cleanFileName = com.hyypucs.y2sync.data.network.EncodingUtils.sanitizeFileName(res.name)
 
             // 덮어쓰기 모드(OVERWRITE)이거나 동일 파일이 MediaStore에 남아있을 경우 중복 (1) 생성을 막기 위해 기존 항목 정리
             if (job.saveToMediaStore) {
-                val existing = mediaStoreHelper.findExistingMedia(res.name, job.mediaStoreSubfolder.ifBlank { "y2sync" })
+                val existing = mediaStoreHelper.findExistingMedia(cleanFileName, job.mediaStoreSubfolder.ifBlank { "y2sync" })
+                    ?: mediaStoreHelper.findExistingMedia(res.name, job.mediaStoreSubfolder.ifBlank { "y2sync" })
                 if (existing != null) {
                     mediaStoreHelper.deleteMediaUri(existing.uri)
                 }
@@ -573,7 +575,7 @@ class DownloadWorker @AssistedInject constructor(
             val finalUriString = if (job.saveToMediaStore) {
                 FileInputStream(tempFile).use { fis ->
                     val (savedUri, _) = mediaStoreHelper.saveMediaStream(
-                        fileName = res.name,
+                        fileName = cleanFileName,
                         subFolder = job.mediaStoreSubfolder.ifBlank { "y2sync" },
                         inputStream = fis,
                         timestampEpochMs = remoteTimestampMs
@@ -582,10 +584,10 @@ class DownloadWorker @AssistedInject constructor(
                 }
             } else {
                 localDir?.let { dir ->
-                    val ext = res.name.substringAfterLast('.', "").lowercase()
+                    val ext = cleanFileName.substringAfterLast('.', "").lowercase()
                     val mimeType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
                         ?: "application/octet-stream"
-                    val finalFile = dir.createFile(mimeType, res.name)
+                    val finalFile = dir.createFile(mimeType, cleanFileName)
                     finalFile?.let { ff ->
                         appContext.contentResolver.openOutputStream(ff.uri)?.use { fos ->
                             FileInputStream(tempFile).use { fis -> fis.copyTo(fos) }
@@ -620,7 +622,7 @@ class DownloadWorker @AssistedInject constructor(
                     jobId = job.id,
                     remotePath = res.path,
                     localFileUri = finalUriString,
-                    fileName = res.name,
+                    fileName = cleanFileName,
                     fileSize = actualSize,
                     isMediaStore = job.saveToMediaStore,
                     downloadedAt = System.currentTimeMillis(),
