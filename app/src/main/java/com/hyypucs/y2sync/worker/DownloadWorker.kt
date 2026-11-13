@@ -199,9 +199,10 @@ class DownloadWorker @AssistedInject constructor(
                     // 로컬 파일 중복 체크 (DB에 없으나 기기 내 동일 파일이 이미 존재하는 경우)
                     if (job.duplicateStrategy == "SKIP") {
                         val cleanName = com.hyypucs.y2sync.data.network.EncodingUtils.sanitizeFileName(res.name)
+                        val targetSubFolder = SyncPathHelper.resolveMediaStoreSubfolder(job.mediaStoreSubfolder, job.remotePath, res.path)
                         val existingLocal = if (job.saveToMediaStore) {
-                            mediaStoreHelper.findExistingMedia(cleanName, job.mediaStoreSubfolder.ifBlank { "y2sync" })
-                                ?: mediaStoreHelper.findExistingMedia(res.name, job.mediaStoreSubfolder.ifBlank { "y2sync" })
+                            mediaStoreHelper.findExistingMedia(cleanName, targetSubFolder)
+                                ?: mediaStoreHelper.findExistingMedia(res.name, targetSubFolder)
                         } else null
 
                         if (existingLocal != null && (res.contentLength <= 0L || existingLocal.size == res.contentLength)) {
@@ -306,9 +307,10 @@ class DownloadWorker @AssistedInject constructor(
             // 2. 로컬 중복 파일 체크 및 스킵 처리 (기존에 DB 없이 로컬 파일이 존재할 때)
             if (job.duplicateStrategy == "SKIP") {
                 val cleanTaskName = com.hyypucs.y2sync.data.network.EncodingUtils.sanitizeFileName(task.fileName)
+                val targetSubFolder = SyncPathHelper.resolveMediaStoreSubfolder(job.mediaStoreSubfolder, job.remotePath, task.remotePath)
                 val existingLocal = if (job.saveToMediaStore) {
-                    mediaStoreHelper.findExistingMedia(cleanTaskName, job.mediaStoreSubfolder.ifBlank { "y2sync" })
-                        ?: mediaStoreHelper.findExistingMedia(task.fileName, job.mediaStoreSubfolder.ifBlank { "y2sync" })
+                    mediaStoreHelper.findExistingMedia(cleanTaskName, targetSubFolder)
+                        ?: mediaStoreHelper.findExistingMedia(task.fileName, targetSubFolder)
                 } else null
 
                 if (existingLocal != null && (task.totalBytes <= 0L || existingLocal.size == task.totalBytes)) {
@@ -599,11 +601,12 @@ class DownloadWorker @AssistedInject constructor(
 
             val remoteTimestampMs = if (job.preserveTimestamp) parseRemoteLastModified(res.lastModified) else null
             val cleanFileName = com.hyypucs.y2sync.data.network.EncodingUtils.sanitizeFileName(res.name)
+            val targetSubFolder = SyncPathHelper.resolveMediaStoreSubfolder(job.mediaStoreSubfolder, job.remotePath, res.path)
 
             // 덮어쓰기 모드(OVERWRITE)이거나 동일 파일이 MediaStore에 남아있을 경우 중복 (1) 생성을 막기 위해 기존 항목 정리
             if (job.saveToMediaStore) {
-                val existing = mediaStoreHelper.findExistingMedia(cleanFileName, job.mediaStoreSubfolder.ifBlank { "y2sync" })
-                    ?: mediaStoreHelper.findExistingMedia(res.name, job.mediaStoreSubfolder.ifBlank { "y2sync" })
+                val existing = mediaStoreHelper.findExistingMedia(cleanFileName, targetSubFolder)
+                    ?: mediaStoreHelper.findExistingMedia(res.name, targetSubFolder)
                 if (existing != null) {
                     mediaStoreHelper.deleteMediaUri(existing.uri)
                 }
@@ -613,7 +616,7 @@ class DownloadWorker @AssistedInject constructor(
                 FileInputStream(tempFile).use { fis ->
                     val (savedUri, _) = mediaStoreHelper.saveMediaStream(
                         fileName = cleanFileName,
-                        subFolder = job.mediaStoreSubfolder.ifBlank { "y2sync" },
+                        subFolder = targetSubFolder,
                         inputStream = fis,
                         timestampEpochMs = remoteTimestampMs
                     )
@@ -621,10 +624,12 @@ class DownloadWorker @AssistedInject constructor(
                 }
             } else {
                 localDir?.let { dir ->
+                    val relDir = SyncPathHelper.calculateRelativeDirectory(job.remotePath, res.path)
+                    val targetDir = if (relDir.isNotEmpty()) SyncPathHelper.getOrCreateSubDirectory(dir, relDir) else dir
                     val ext = cleanFileName.substringAfterLast('.', "").lowercase()
                     val mimeType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
                         ?: "application/octet-stream"
-                    val finalFile = dir.createFile(mimeType, cleanFileName)
+                    val finalFile = targetDir.createFile(mimeType, cleanFileName)
                     finalFile?.let { ff ->
                         appContext.contentResolver.openOutputStream(ff.uri)?.use { fos ->
                             FileInputStream(tempFile).use { fis -> fis.copyTo(fos) }
