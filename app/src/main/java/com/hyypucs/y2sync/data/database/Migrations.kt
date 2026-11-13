@@ -43,3 +43,56 @@ val MIGRATION_8_9 = object : Migration(8, 9) {
         db.execSQL("ALTER TABLE `downloaded_files` ADD COLUMN `is_skipped` INTEGER NOT NULL DEFAULT 0")
     }
 }
+
+/**
+ * v9 → v10: 기존 DB에 깨진 인코딩(Mojibake)으로 저장되어 있던
+ * sync_logs, download_tasks, downloaded_files 테이블의 파일명을 한글로 일괄 정제 복원한다.
+ */
+val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        // 1. sync_logs 마이그레이션
+        val logCursor = db.query("SELECT id, file_name FROM sync_logs WHERE file_name IS NOT NULL AND file_name != ''")
+        logCursor.use { cursor ->
+            val idCol = cursor.getColumnIndex("id")
+            val nameCol = cursor.getColumnIndex("file_name")
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(idCol)
+                val rawName = cursor.getString(nameCol)
+                val cleanName = com.hyypucs.y2sync.data.network.EncodingUtils.sanitizeFileName(rawName)
+                if (cleanName != rawName) {
+                    db.execSQL("UPDATE sync_logs SET file_name = ? WHERE id = ?", arrayOf(cleanName, id))
+                }
+            }
+        }
+
+        // 2. download_tasks 마이그레이션
+        val taskCursor = db.query("SELECT id, file_name FROM download_tasks WHERE file_name IS NOT NULL AND file_name != ''")
+        taskCursor.use { cursor ->
+            val idCol = cursor.getColumnIndex("id")
+            val nameCol = cursor.getColumnIndex("file_name")
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(idCol)
+                val rawName = cursor.getString(nameCol)
+                val cleanName = com.hyypucs.y2sync.data.network.EncodingUtils.sanitizeFileName(rawName)
+                if (cleanName != rawName) {
+                    db.execSQL("UPDATE download_tasks SET file_name = ? WHERE id = ?", arrayOf(cleanName, id))
+                }
+            }
+        }
+
+        // 3. downloaded_files 마이그레이션
+        val fileCursor = db.query("SELECT id, file_name FROM downloaded_files WHERE file_name IS NOT NULL AND file_name != ''")
+        fileCursor.use { cursor ->
+            val idCol = cursor.getColumnIndex("id")
+            val nameCol = cursor.getColumnIndex("file_name")
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(idCol)
+                val rawName = cursor.getString(nameCol)
+                val cleanName = com.hyypucs.y2sync.data.network.EncodingUtils.sanitizeFileName(rawName)
+                if (cleanName != rawName) {
+                    db.execSQL("UPDATE downloaded_files SET file_name = ? WHERE id = ?", arrayOf(cleanName, id))
+                }
+            }
+        }
+    }
+}

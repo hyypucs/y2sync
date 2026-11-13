@@ -196,8 +196,10 @@ class DownloadWorker @AssistedInject constructor(
 
                     // 로컬 파일 중복 체크 (DB에 없으나 기기 내 동일 파일이 이미 존재하는 경우)
                     if (job.duplicateStrategy == "SKIP") {
+                        val cleanName = com.hyypucs.y2sync.data.network.EncodingUtils.sanitizeFileName(res.name)
                         val existingLocal = if (job.saveToMediaStore) {
-                            mediaStoreHelper.findExistingMedia(res.name, job.mediaStoreSubfolder.ifBlank { "y2sync" })
+                            mediaStoreHelper.findExistingMedia(cleanName, job.mediaStoreSubfolder.ifBlank { "y2sync" })
+                                ?: mediaStoreHelper.findExistingMedia(res.name, job.mediaStoreSubfolder.ifBlank { "y2sync" })
                         } else null
 
                         if (existingLocal != null && (res.contentLength <= 0L || existingLocal.size == res.contentLength)) {
@@ -211,7 +213,7 @@ class DownloadWorker @AssistedInject constructor(
                                     jobId = job.id,
                                     remotePath = res.path,
                                     localFileUri = existingLocal.uri.toString(),
-                                    fileName = res.name,
+                                    fileName = cleanName,
                                     fileSize = existingLocal.size,
                                     isMediaStore = job.saveToMediaStore,
                                     downloadedAt = System.currentTimeMillis(),
@@ -225,7 +227,7 @@ class DownloadWorker @AssistedInject constructor(
                                 job.id,
                                 job.title,
                                 "DOWNLOAD",
-                                res.name,
+                                cleanName,
                                 "기기에 동일 파일 이미 존재 (스킵 정책 적용) -> 로컬 등록 완료 (다운로드 스킵)"
                             )
                             continue
@@ -234,11 +236,12 @@ class DownloadWorker @AssistedInject constructor(
 
                     val existingTask = repository.getTaskByRemotePath(job.id, res.path)
                     if (existingTask == null) {
+                        val cleanTaskName = com.hyypucs.y2sync.data.network.EncodingUtils.sanitizeFileName(res.name)
                         repository.saveOrUpdateTask(
                             DownloadTaskEntity(
                                 jobId = job.id,
                                 remotePath = res.path,
-                                fileName = res.name,
+                                fileName = cleanTaskName,
                                 totalBytes = res.contentLength,
                                 status = "PENDING"
                             )
@@ -300,8 +303,10 @@ class DownloadWorker @AssistedInject constructor(
 
             // 2. 로컬 중복 파일 체크 및 스킵 처리 (기존에 DB 없이 로컬 파일이 존재할 때)
             if (job.duplicateStrategy == "SKIP") {
+                val cleanTaskName = com.hyypucs.y2sync.data.network.EncodingUtils.sanitizeFileName(task.fileName)
                 val existingLocal = if (job.saveToMediaStore) {
-                    mediaStoreHelper.findExistingMedia(task.fileName, job.mediaStoreSubfolder.ifBlank { "y2sync" })
+                    mediaStoreHelper.findExistingMedia(cleanTaskName, job.mediaStoreSubfolder.ifBlank { "y2sync" })
+                        ?: mediaStoreHelper.findExistingMedia(task.fileName, job.mediaStoreSubfolder.ifBlank { "y2sync" })
                 } else null
 
                 if (existingLocal != null && (task.totalBytes <= 0L || existingLocal.size == task.totalBytes)) {
@@ -314,7 +319,7 @@ class DownloadWorker @AssistedInject constructor(
                             jobId = job.id,
                             remotePath = task.remotePath,
                             localFileUri = existingLocal.uri.toString(),
-                            fileName = task.fileName,
+                            fileName = cleanTaskName,
                             fileSize = existingLocal.size,
                             isMediaStore = job.saveToMediaStore,
                             downloadedAt = System.currentTimeMillis(),
@@ -328,7 +333,7 @@ class DownloadWorker @AssistedInject constructor(
                         job.id,
                         job.title,
                         "DOWNLOAD",
-                        task.fileName,
+                        cleanTaskName,
                         "기기에 동일 파일 이미 존재 (스킵 정책 적용) -> 로컬 등록 완료 (대기열에서 완료탭으로 전환)"
                     )
                     continue

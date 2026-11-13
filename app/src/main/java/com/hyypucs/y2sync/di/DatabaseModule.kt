@@ -13,6 +13,7 @@ import com.hyypucs.y2sync.data.database.MIGRATION_3_4
 import com.hyypucs.y2sync.data.database.MIGRATION_6_7
 import com.hyypucs.y2sync.data.database.MIGRATION_7_8
 import com.hyypucs.y2sync.data.database.MIGRATION_8_9
+import com.hyypucs.y2sync.data.database.MIGRATION_9_10
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -32,7 +33,7 @@ object DatabaseModule {
             AppDatabase::class.java,
             "y2sync_database"
         )
-            .addMigrations(MIGRATION_3_4, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+            .addMigrations(MIGRATION_3_4, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
             .fallbackToDestructiveMigration()
             .build()
     }

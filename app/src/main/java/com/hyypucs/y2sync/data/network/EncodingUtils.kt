@@ -10,6 +10,12 @@ object EncodingUtils {
      */
     fun sanitizeFileName(raw: String): String {
         if (raw.isBlank()) return raw
+        // 이미 완성형 한글 등 0xFF(255)를 초과하는 유니코드 문자가 포함되어 있다면
+        // ISO-8859-1 모지바케 문자열이 아니므로 원본 그대로 유지
+        if (raw.any { it.code > 0xFF }) return raw
+        // 0x80(128) 이상의 상위 바이트가 전혀 없다면 순수 ASCII 문자열이므로 변환 불필요
+        if (raw.none { it.code >= 0x80 }) return raw
+
         return try {
             val bytes = raw.toByteArray(StandardCharsets.ISO_8859_1)
             val restoredUtf8 = String(bytes, StandardCharsets.UTF_8)
