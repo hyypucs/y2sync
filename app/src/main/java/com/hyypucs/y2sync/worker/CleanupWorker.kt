@@ -87,6 +87,7 @@ class CleanupWorker @AssistedInject constructor(
 
         if (deleted) {
             repository.markFileAsDeleted(file.id)
+            cleanEmptySubFolderAfterDeletion(file)
             val logType = if (isEmergency) "EMERGENCY_CLEANUP" else "DELETE"
             val message = if (isEmergency) {
                 "기기 저장공간 부족으로 비상 조기 삭제 완료 (필요 시 로그에서 언제든 재다운로드 가능)"
@@ -112,6 +113,27 @@ class CleanupWorker @AssistedInject constructor(
                 "로컬 파일 자동 삭제 실패 — 다음 정리 주기에 재시도합니다",
                 remotePath = file.remotePath
             )
+        }
+    }
+
+    private suspend fun cleanEmptySubFolderAfterDeletion(file: DownloadedFileEntity) {
+        val job = repository.getJobById(file.jobId) ?: return
+        try {
+            if (file.isMediaStore) {
+                val isVideo = mediaStoreHelper.isVideoFile(file.fileName)
+                val targetSubFolder = SyncPathHelper.resolveMediaStoreSubfolder(
+                    job.mediaStoreSubfolder, job.remotePath, file.remotePath
+                )
+                mediaStoreHelper.cleanEmptySubFolderIfNoMedia(targetSubFolder, isVideo)
+            } else {
+                val rootTreeUri = Uri.parse(job.localTreeUri)
+                val localRootDir = DocumentFile.fromTreeUri(appContext, rootTreeUri) ?: return
+                val relDir = SyncPathHelper.calculateRelativeDirectory(job.remotePath, file.remotePath)
+                if (relDir.isNotEmpty()) {
+                    SyncPathHelper.cleanEmptySubDirectories(localRootDir, relDir)
+                }
+            }
+        } catch (_: Exception) {
         }
     }
 }

@@ -33,6 +33,7 @@ data class JobEditUiState(
     val duplicateStrategy: String = "SKIP", // "SKIP" or "OVERWRITE"
     val autoDeleteHours: String = "48",
     val autoScanIntervalMinutes: String = "60",
+    val timeWindows: List<String> = emptyList(), // "HH:mm-HH:mm" 리스트
     val serverName: String = "",
     val serverProtocol: String = "WEBDAV", // WEBDAV, SMB, FTP, SFTP
     val serverBaseUrl: String = "https://",
@@ -97,6 +98,7 @@ class JobEditViewModel @Inject constructor(
                         duplicateStrategy = job.duplicateStrategy,
                         autoDeleteHours = job.autoDeleteHours.toString(),
                         autoScanIntervalMinutes = job.autoScanIntervalMinutes.toString(),
+                        timeWindows = if (job.executionTimeWindows.isBlank()) emptyList() else job.executionTimeWindows.split(",").map { it.trim() }.filter { it.isNotEmpty() },
                         serverName = server?.name.orEmpty(),
                         serverProtocol = server?.protocol ?: "WEBDAV",
                         serverBaseUrl = server?.baseUrl ?: "https://",
@@ -125,6 +127,26 @@ class JobEditViewModel @Inject constructor(
     fun onDuplicateStrategyChange(v: String) { _uiState.value = _uiState.value.copy(duplicateStrategy = v) }
     fun onAutoDeleteHoursChange(v: String) { _uiState.value = _uiState.value.copy(autoDeleteHours = v) }
     fun onAutoScanIntervalMinutesChange(v: String) { _uiState.value = _uiState.value.copy(autoScanIntervalMinutes = v) }
+
+    fun onAddTimeWindow(windowStr: String = "00:00-06:00") {
+        _uiState.value = _uiState.value.copy(timeWindows = _uiState.value.timeWindows + windowStr)
+    }
+
+    fun onUpdateTimeWindow(index: Int, windowStr: String) {
+        val list = _uiState.value.timeWindows.toMutableList()
+        if (index in list.indices) {
+            list[index] = windowStr
+            _uiState.value = _uiState.value.copy(timeWindows = list)
+        }
+    }
+
+    fun onRemoveTimeWindow(index: Int) {
+        val list = _uiState.value.timeWindows.toMutableList()
+        if (index in list.indices) {
+            list.removeAt(index)
+            _uiState.value = _uiState.value.copy(timeWindows = list)
+        }
+    }
 
     fun onServerNameChange(v: String) { _uiState.value = _uiState.value.copy(serverName = v) }
     fun onServerProtocolChange(v: String) {
@@ -218,6 +240,7 @@ class JobEditViewModel @Inject constructor(
                 duplicateStrategy = state.duplicateStrategy,
                 autoDeleteHours = state.autoDeleteHours.toIntOrNull() ?: 0,
                 autoScanIntervalMinutes = state.autoScanIntervalMinutes.toIntOrNull() ?: 60,
+                executionTimeWindows = state.timeWindows.map { it.trim() }.filter { it.isNotEmpty() }.joinToString(","),
                 isActive = true
             )
 

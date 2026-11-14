@@ -13,6 +13,7 @@ import com.hyypucs.y2sync.data.model.DownloadTaskEntity
 import com.hyypucs.y2sync.data.model.DownloadedFileEntity
 import com.hyypucs.y2sync.data.model.SyncLogEntity
 import com.hyypucs.y2sync.data.repository.SyncRepository
+import com.hyypucs.y2sync.worker.SyncPathHelper
 import com.hyypucs.y2sync.worker.WorkScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -99,6 +100,7 @@ class JobDetailViewModel @Inject constructor(
             } catch (_: Exception) {
             }
             repository.markFileAsDeleted(file.id)
+            cleanEmptySubFolderAfterDeletion(file)
             repository.insertLog(
                 file.jobId,
                 "사용자 삭제",
@@ -106,6 +108,27 @@ class JobDetailViewModel @Inject constructor(
                 file.fileName,
                 "사용자가 상세 화면에서 파일을 직접 삭제했습니다."
             )
+        }
+    }
+
+    private suspend fun cleanEmptySubFolderAfterDeletion(file: DownloadedFileEntity) {
+        val currentJob = repository.getJobById(file.jobId) ?: return
+        try {
+            if (file.isMediaStore) {
+                val isVideo = mediaStoreHelper.isVideoFile(file.fileName)
+                val targetSubFolder = SyncPathHelper.resolveMediaStoreSubfolder(
+                    currentJob.mediaStoreSubfolder, currentJob.remotePath, file.remotePath
+                )
+                mediaStoreHelper.cleanEmptySubFolderIfNoMedia(targetSubFolder, isVideo)
+            } else {
+                val rootTreeUri = Uri.parse(currentJob.localTreeUri)
+                val localRootDir = DocumentFile.fromTreeUri(context, rootTreeUri) ?: return
+                val relDir = SyncPathHelper.calculateRelativeDirectory(currentJob.remotePath, file.remotePath)
+                if (relDir.isNotEmpty()) {
+                    SyncPathHelper.cleanEmptySubDirectories(localRootDir, relDir)
+                }
+            }
+        } catch (_: Exception) {
         }
     }
 }

@@ -62,4 +62,43 @@ object SyncPathHelper {
         }
         return currentDir
     }
+
+    /**
+     * 지정한 상대 경로 상의 하위 디렉터리들을 역순(가장 깊은 디렉터리부터)으로 확인하여,
+     * 자식 파일/폴더가 하나도 없으면 삭제합니다.
+     * 예: "2024/trip" -> "2024/trip"이 비어있으면 삭제, 그 후 "2024"가 비어있으면 삭제
+     */
+    fun cleanEmptySubDirectories(localRootDir: DocumentFile, relPath: String) {
+        val segments = relPath.trim().replace('\\', '/').split('/').filter { it.isNotBlank() }
+        if (segments.isEmpty()) return
+
+        val dirChain = mutableListOf<DocumentFile>()
+        var currentDir = localRootDir
+        for (segment in segments) {
+            val child = currentDir.findFile(segment)
+            if (child != null && child.isDirectory) {
+                dirChain.add(child)
+                currentDir = child
+            } else {
+                break
+            }
+        }
+
+        for (i in dirChain.indices.reversed()) {
+            val dir = dirChain[i]
+            val children = try {
+                dir.listFiles()
+            } catch (_: Exception) {
+                null
+            }
+            if (children != null && children.isEmpty()) {
+                try {
+                    dir.delete()
+                } catch (_: Exception) {
+                }
+            } else {
+                break
+            }
+        }
+    }
 }

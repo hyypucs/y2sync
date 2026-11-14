@@ -153,6 +153,101 @@ class MediaStoreHelper @Inject constructor(
         }
     }
 
+    /**
+     * 해당 subFolder 경로(예: "y2sync/2024/trip")에 남아있는 미디어 파일이 있는지 확인하고,
+     * 파일이 전혀 없고 빈 디렉터리라면 디렉터리를 정리(삭제)합니다.
+     */
+    fun cleanEmptySubFolderIfNoMedia(subFolder: String, isVideo: Boolean = false) {
+        val normFolder = subFolder.trim().replace('\\', '/').trim('/')
+        if (normFolder.isEmpty()) return
+
+        val resolver = context.contentResolver
+        val relativePathPrefix = if (isVideo) {
+            "${Environment.DIRECTORY_MOVIES}/$normFolder"
+        } else {
+            "${Environment.DIRECTORY_PICTURES}/$normFolder"
+        }
+        val pathWithSlash = if (relativePathPrefix.endsWith('/')) relativePathPrefix else "$relativePathPrefix/"
+
+        val collectionUri = if (isVideo) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+            } else {
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            }
+        } else {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+            } else {
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            }
+        }
+
+        val hasMedia = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val projection = arrayOf(MediaStore.MediaColumns._ID)
+                val selection = "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
+                val selectionArgs = arrayOf("$pathWithSlash%")
+                resolver.query(collectionUri, projection, selection, selectionArgs, null)?.use { cursor ->
+                    cursor.moveToFirst()
+                } ?: false
+            } else {
+                val projection = arrayOf(MediaStore.MediaColumns._ID)
+                val selection = "${MediaStore.MediaColumns.DATA} LIKE ?"
+                val baseDir = if (isVideo) {
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)
+                } else {
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
+                }
+                val dirFile = File(baseDir, normFolder)
+                val selectionArgs = arrayOf("${dirFile.absolutePath}/%")
+                resolver.query(collectionUri, projection, selection, selectionArgs, null)?.use { cursor ->
+                    cursor.moveToFirst()
+                } ?: false
+            }
+        } catch (_: Exception) {
+            true // 오류 시 삭제 보류
+        }
+
+        if (!hasMedia) {
+            val baseDir = if (isVideo) {
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)
+            } else {
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
+            }
+            cleanEmptyPhysicalDirectories(baseDir, normFolder)
+        }
+    }
+
+    private fun cleanEmptyPhysicalDirectories(baseDir: File, relPath: String) {
+        val segments = relPath.split('/').filter { it.isNotBlank() }
+        if (segments.isEmpty()) return
+
+        val dirChain = mutableListOf<File>()
+        var cur = baseDir
+        for (seg in segments) {
+            cur = File(cur, seg)
+            if (cur.exists() && cur.isDirectory) {
+                dirChain.add(cur)
+            } else {
+                break
+            }
+        }
+
+        for (i in dirChain.indices.reversed()) {
+            val dir = dirChain[i]
+            val files = dir.listFiles()
+            if (files != null && files.isEmpty()) {
+                try {
+                    dir.delete()
+                } catch (_: Exception) {
+                }
+            } else {
+                break
+            }
+        }
+    }
+
     data class ExistingMediaInfo(
         val uri: Uri,
         val size: Long

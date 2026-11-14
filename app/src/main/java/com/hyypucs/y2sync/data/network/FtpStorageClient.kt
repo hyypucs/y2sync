@@ -34,6 +34,9 @@ class FtpStorageClient @Inject constructor() : RemoteStorageClient {
         val ftp: FTPClient = if (isFtps(server.baseUrl)) FTPSClient() else FTPClient()
         ftp.controlEncoding = "UTF-8"
         ftp.connectTimeout = 15000
+        ftp.defaultTimeout = 30000
+        ftp.setDataTimeout(java.time.Duration.ofSeconds(60))
+        ftp.bufferSize = 64 * 1024
         val host = extractHost(server.baseUrl)
         val port = if (server.port > 0) server.port else 21
         ftp.connect(host, port)
@@ -128,19 +131,8 @@ class FtpStorageClient @Inject constructor() : RemoteStorageClient {
         bytesDownloaded: Long
     ): DownloadStreamResult {
         val ftp = createConnectedFtpClient(server, password)
-        var isPartial = false
         if (bytesDownloaded > 0L) {
             ftp.setRestartOffset(bytesDownloaded)
-            val replyCode = ftp.replyCode
-            // 350 Restarting at ... 또는 긍정 응답
-            if (FTPReply.isPositiveIntermediate(replyCode) || FTPReply.isPositiveCompletion(replyCode)) {
-                isPartial = true
-            } else {
-                // 서버가 REST 커맨드(이어받기)를 지원하지 않는 경우
-                ftp.logout()
-                ftp.disconnect()
-                throw RangeNotSupportedException("FTP REST command not supported (reply: $replyCode)")
-            }
         }
 
         val targetPath = if (remotePath.startsWith("/")) remotePath else "/$remotePath"
@@ -154,6 +146,8 @@ class FtpStorageClient @Inject constructor() : RemoteStorageClient {
             }
             throw IllegalStateException("FTP retrieveFileStream failed: $reply")
         }
+
+        val isPartial = bytesDownloaded > 0L
 
         val compositeCloseable = Closeable {
             try { inputStream.close() } catch (_: Exception) {}

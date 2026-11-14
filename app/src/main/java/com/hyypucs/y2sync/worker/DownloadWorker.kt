@@ -87,6 +87,12 @@ class DownloadWorker @AssistedInject constructor(
             for (job in activeJobs) {
                 if (isStopped || wifiDisconnected) break
 
+                val timeWindows = com.hyypucs.y2sync.data.model.TimeWindow.parseList(job.executionTimeWindows)
+                if (!com.hyypucs.y2sync.data.model.TimeWindow.isCurrentTimeInWindows(timeWindows)) {
+                    repository.insertLog(job.id, job.title, "INFO", "", "현재 설정된 수행 허용 시간대(${job.executionTimeWindows}) 밖이므로 건너뜁니다.")
+                    continue
+                }
+
                 if (!job.allowCellular && !isCurrentWifiConnected()) {
                     repository.insertLog(job.id, job.title, "WARNING", "", "Wi-Fi 미연결 상태로 다운로드 대기 (셀룰러 허용 안 됨)")
                     continue
@@ -349,6 +355,12 @@ class DownloadWorker @AssistedInject constructor(
             val isWifiNow = isCurrentWifiConnected()
             val isCellularNow = isCurrentCellularConnected()
 
+            val timeWindows = com.hyypucs.y2sync.data.model.TimeWindow.parseList(job.executionTimeWindows)
+            if (!com.hyypucs.y2sync.data.model.TimeWindow.isCurrentTimeInWindows(timeWindows)) {
+                repository.insertLog(job.id, job.title, "INFO", task.fileName, "설정된 수행 허용 시간대 종료로 다운로드 중지")
+                return true
+            }
+
             if (!job.allowCellular && !isWifiNow) {
                 wifiDisconnected = true
                 repository.insertLog(job.id, job.title, "WARNING", task.fileName, "다운로드 중 Wi-Fi 끊김 감지 (셀룰러 비허용) -> 중지 후 Wi-Fi 재연결 대기")
@@ -401,7 +413,15 @@ class DownloadWorker @AssistedInject constructor(
                 lastModified = null
             )
 
-            val outcome = downloadFileWithTaskResume(server, pass, res, localDir, job, task)
+            var outcome = downloadFileWithTaskResume(server, pass, res, localDir, job, task)
+            // 대용량 파일 등 전송 중 네트워크 일시 단절/지연으로 실패 시 즉시 최대 2회 이어받기 재시도
+            var retryCount = 0
+            while (!outcome.success && retryCount < 2 && !isStopped) {
+                if (!job.allowCellular && !isCurrentWifiConnected()) break
+                retryCount++
+                kotlinx.coroutines.delay(1000L * retryCount)
+                outcome = downloadFileWithTaskResume(server, pass, res, localDir, job, task)
+            }
             val cleanFileName = com.hyypucs.y2sync.data.network.EncodingUtils.sanitizeFileName(task.fileName)
 
             // 데이터 사용량 및 건수 통계 반영
@@ -481,6 +501,11 @@ class DownloadWorker @AssistedInject constructor(
             )
 
             var currentDownloaded = if (tempFile.exists()) tempFile.length() else 0L
+            // 기존 part 파일이 예상 총 크기를 이미 초과한 경우 오염된 파일이므로 삭제하고 0부터 시작
+            if (task.totalBytes > 0L && currentDownloaded > task.totalBytes) {
+                if (tempFile.exists()) tempFile.delete()
+                currentDownloaded = 0L
+            }
             repository.updateTaskProgress(task.id, currentDownloaded, "DOWNLOADING")
 
             val streamResult = try {
@@ -532,7 +557,7 @@ class DownloadWorker @AssistedInject constructor(
                 inputStream.use { input ->
                     val output = FileOutputStream(tempFile, currentDownloaded > 0L)
                     output.use { out ->
-                        val buffer = ByteArray(8192)
+                        val buffer = ByteArray(64 * 1024)
                         var bytesRead: Int
                         var writtenSinceUpdate = 0L
                         var lastNotificationTime = System.currentTimeMillis()
@@ -542,7 +567,11 @@ class DownloadWorker @AssistedInject constructor(
                             writtenSinceUpdate += bytesRead
                             transferredBytes += bytesRead
 
-                            // 네트워크 상태 확인은 매 8KB가 아니라 진행 갱신 주기(128KB)에 맞춰 수행
+                            // 초과 다운로드 방지: 서버가 offset을 무시하거나 스트림 이상으로 예상 크기 초과 시 즉시 중단
+                            if (task.totalBytes > 0L && tempFile.length() > task.totalBytes) {
+                                out.flush()
+                                throw RangeNotSupportedException("다운로드 크기가 예상 크기를 초과하여 0바이트부터 재시도합니다.")
+                            }
                             if (writtenSinceUpdate >= 128 * 1024) {
                                 val currentLen = tempFile.length()
                                 val now = System.currentTimeMillis()
@@ -602,7 +631,7 @@ class DownloadWorker @AssistedInject constructor(
                 return DownloadOutcome(false, transferredBytes)
             }
 
-            val remoteTimestampMs = if (job.preserveTimestamp) parseRemoteLastModified(res.lastModified) else null
+            val remoteTimestampMs = if (job.preserveTimestamp) RemoteTimeParser.parseRemoteLastModified(res.lastModified) else null
             val cleanFileName = com.hyypucs.y2sync.data.network.EncodingUtils.sanitizeFileName(res.name)
             val targetSubFolder = SyncPathHelper.resolveMediaStoreSubfolder(job.mediaStoreSubfolder, job.remotePath, res.path)
 
@@ -691,36 +720,8 @@ class DownloadWorker @AssistedInject constructor(
         }
     }
 
-    private fun parseRemoteLastModified(raw: String?): Long? {
-        if (raw.isNullOrBlank()) return null
-        // 1. 숫자(타임스탬프 밀리초/초) 형태인 경우 (FTP, SFTP, SMB 등)
-        val numeric = raw.toLongOrNull()
-        if (numeric != null) {
-            // 10자리면 초 단위(UNIX epoch)이므로 밀리초로 변환
-            return if (numeric < 100_000_000_000L) numeric * 1000L else numeric
-        }
-
-        // 2. RFC 1123 날짜 포맷 (WebDAV 기본: "Sun, 06 Nov 1994 08:49:37 GMT")
-        try {
-            val rfc1123Format = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss z", Locale.US)
-            val date = rfc1123Format.parse(raw)
-            if (date != null) return date.time
-        } catch (_: Exception) {}
-
-        // 3. ISO 8601 포맷
-        try {
-            val isoFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
-            val date = isoFormat.parse(raw)
-            if (date != null) return date.time
-        } catch (_: Exception) {}
-
-        return null
-    }
-
-    private fun isSupportedMediaFile(fileName: String): Boolean {
-        val ext = fileName.substringAfterLast('.', "").lowercase()
-        return SUPPORTED_EXTENSIONS.contains(ext)
-    }
+    private fun isSupportedMediaFile(fileName: String): Boolean =
+        SUPPORTED_EXTENSIONS.contains(fileName.substringAfterLast('.', "").lowercase())
 
     private fun notifyStorageLow(jobTitle: String, currentFreeMb: Long, requiredMarginMb: Long) {
         val manager = appContext.getSystemService(NotificationManager::class.java)
@@ -769,12 +770,8 @@ class DownloadWorker @AssistedInject constructor(
         }
 
         val notification: Notification = builder.build()
-
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ForegroundInfo(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else {
-            ForegroundInfo(NOTIFICATION_ID, notification)
-        }
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
+        return if (type != 0) ForegroundInfo(NOTIFICATION_ID, notification, type) else ForegroundInfo(NOTIFICATION_ID, notification)
     }
 
     private fun createNotificationChannel() {

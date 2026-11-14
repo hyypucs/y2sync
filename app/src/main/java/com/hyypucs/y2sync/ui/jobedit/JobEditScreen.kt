@@ -707,6 +707,14 @@ fun JobEditScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            Spacer(modifier = Modifier.height(12.dp))
+            ExecutionTimeWindowSection(
+                timeWindows = state.timeWindows,
+                onAddWindow = { viewModel.onAddTimeWindow(it) },
+                onUpdateWindow = { idx, win -> viewModel.onUpdateTimeWindow(idx, win) },
+                onRemoveWindow = { idx -> viewModel.onRemoveTimeWindow(idx) }
+            )
+
             Spacer(modifier = Modifier.height(16.dp))
             if (showSaveErrors && saveProblems.isNotEmpty()) {
                 Text(

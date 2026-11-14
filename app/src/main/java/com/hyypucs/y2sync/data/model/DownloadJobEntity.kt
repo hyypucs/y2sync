@@ -51,6 +51,8 @@ data class DownloadJobEntity(
     val autoDeleteHours: Int = 48, // 0 = 삭제 안함 (기본 48시간 유예)
     @ColumnInfo(name = "auto_scan_interval_minutes")
     val autoScanIntervalMinutes: Int = 60, // 신규 파일 자동 모니터링/스캔 주기 (분 단위, 0 = 수동)
+    @ColumnInfo(name = "execution_time_windows", defaultValue = "")
+    val executionTimeWindows: String = "", // 허용 수행 시간대 목록 (쉼표 구분: "09:00-12:00,22:00-06:00", 비어있으면 상시 수행)
     @ColumnInfo(name = "is_active")
     val isActive: Boolean = true,
     @ColumnInfo(name = "created_at")
