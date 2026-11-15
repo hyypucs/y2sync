@@ -109,7 +109,9 @@ class SmbStorageClient @Inject constructor() : RemoteStorageClient {
                             path = childPath,
                             isDirectory = isDir,
                             contentLength = f.endOfFile,
-                            lastModified = f.changeTime.toString()
+                            // changeTime(메타데이터 변경 시각)·toString()은 파싱되지 않아 시각 보존이 동작하지 않았다.
+                            // 파일 내용 수정 시각을 epoch ms 숫자로 넘긴다.
+                            lastModified = f.lastWriteTime.toEpochMillis().toString()
                         )
                     )
                 }

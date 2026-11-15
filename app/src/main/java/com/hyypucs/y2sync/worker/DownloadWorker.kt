@@ -53,6 +53,8 @@ class DownloadWorker @AssistedInject constructor(
     companion object {
         const val CHANNEL_ID = "y2sync_download_channel"
         const val NOTIFICATION_ID = 1001
+        /** 원격 스캔 최대 디렉터리 깊이 (심볼릭 링크 루프로 경로가 계속 길어지는 경우 차단) */
+        private const val MAX_SCAN_DEPTH = 64
 
         private val SUPPORTED_EXTENSIONS = setOf(
             "jpg", "jpeg", "png", "gif", "webp", "heic",
@@ -174,6 +176,9 @@ class DownloadWorker @AssistedInject constructor(
         setForeground(createForegroundInfo("원격 파일 목록 스캔 중 [${server.protocol}]: ${job.remotePath}"))
         val queue = ArrayDeque<String>()
         queue.add(job.remotePath)
+        // 서버가 자기 자신이나 상위 디렉터리를 자식으로 돌려주거나(심볼릭 링크 루프 등)
+        // 같은 경로를 다시 주면 스캔이 끝나지 않는다. 방문한 경로는 다시 넣지 않는다.
+        val visitedDirs = HashSet<String>().apply { add(normalizeScanPath(job.remotePath)) }
         var scannedFilesCount = 0
 
         while (queue.isNotEmpty() && !isStopped && !wifiDisconnected) {
@@ -197,7 +202,10 @@ class DownloadWorker @AssistedInject constructor(
                 if (isStopped || wifiDisconnected) break
 
                 if (res.isDirectory) {
-                    queue.add(res.path)
+                    val key = normalizeScanPath(res.path)
+                    if (key.count { it == '/' } < MAX_SCAN_DEPTH && visitedDirs.add(key)) {
+                        queue.add(res.path)
+                    }
                 } else {
                     if (!isSupportedMediaFile(res.name)) continue
                     if (repository.isFileAlreadyDownloaded(job.id, res.path)) continue
@@ -719,6 +727,9 @@ class DownloadWorker @AssistedInject constructor(
             DownloadOutcome(false, transferredBytes)
         }
     }
+
+    private fun normalizeScanPath(path: String): String =
+        "/" + path.replace('\\', '/').split('/').filter { it.isNotEmpty() && it != "." }.joinToString("/")
 
     private fun isSupportedMediaFile(fileName: String): Boolean =
         SUPPORTED_EXTENSIONS.contains(fileName.substringAfterLast('.', "").lowercase())

@@ -101,6 +101,8 @@ dependencies {
 
     // Testing
     testImplementation(libs.junit)
+    // JVM 단위 테스트용 실제 XmlPullParser 구현 (android.jar 스텁은 "not mocked" 예외를 던짐)
+    testImplementation("net.sf.kxml:kxml2:2.3.0")
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))

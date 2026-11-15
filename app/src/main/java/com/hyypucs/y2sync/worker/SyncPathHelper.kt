@@ -23,12 +23,24 @@ object SyncPathHelper {
             return ""
         }
 
-        return if (normRoot.isNotEmpty() && remoteDir.startsWith(normRoot)) {
-            remoteDir.removePrefix(normRoot).trim('/')
+        // 세그먼트 경계로만 루트를 제거한다. 단순 startsWith는 "/Photos" 잡에서
+        // "/Photos2/a.jpg"를 "2"로 잘못 잘라낸다.
+        val rel = if (normRoot.isNotEmpty() && remoteDir.startsWith("$normRoot/")) {
+            remoteDir.removePrefix("$normRoot/")
         } else {
             remoteDir
         }
+        return safeSegments(rel).joinToString("/")
     }
+
+    /**
+     * 원격 서버가 준 경로에서 빈 세그먼트, ".", ".."를 제거한다.
+     * ".."가 남으면 MediaStore(API 28 이하 DATA 경로)나 SAF 트리 밖으로 빠져나갈 수 있다.
+     */
+    fun safeSegments(path: String): List<String> =
+        path.replace('\\', '/').split('/')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && it != "." && it != ".." }
 
     /**
      * MediaStore에 저장할 subFolder 경로를 구성합니다.
@@ -36,7 +48,7 @@ object SyncPathHelper {
      * 예: baseSubFolder = "y2sync", relDir = "2024/trip" -> "y2sync/2024/trip"
      */
     fun resolveMediaStoreSubfolder(baseSubFolder: String, jobRoot: String, remoteFilePath: String): String {
-        val base = baseSubFolder.ifBlank { "y2sync" }.trim().replace('\\', '/').trim('/')
+        val base = safeSegments(baseSubFolder).joinToString("/").ifBlank { "y2sync" }
         val relDir = calculateRelativeDirectory(jobRoot, remoteFilePath)
         return if (relDir.isNotEmpty()) {
             "$base/$relDir"
@@ -50,7 +62,7 @@ object SyncPathHelper {
      * 예: localRootDir 아래에 "2024" -> "trip" 폴더를 찾아 없으면 createDirectory 수행
      */
     fun getOrCreateSubDirectory(localRootDir: DocumentFile, relPath: String): DocumentFile {
-        val segments = relPath.trim().replace('\\', '/').split('/').filter { it.isNotBlank() }
+        val segments = safeSegments(relPath)
         var currentDir = localRootDir
         for (segment in segments) {
             val existing = currentDir.findFile(segment)
@@ -69,7 +81,7 @@ object SyncPathHelper {
      * 예: "2024/trip" -> "2024/trip"이 비어있으면 삭제, 그 후 "2024"가 비어있으면 삭제
      */
     fun cleanEmptySubDirectories(localRootDir: DocumentFile, relPath: String) {
-        val segments = relPath.trim().replace('\\', '/').split('/').filter { it.isNotBlank() }
+        val segments = safeSegments(relPath)
         if (segments.isEmpty()) return
 
         val dirChain = mutableListOf<DocumentFile>()
