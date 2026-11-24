@@ -23,6 +23,7 @@ import com.hyypucs.y2sync.data.mediastore.MediaStoreHelper
 import com.hyypucs.y2sync.data.model.DownloadJobEntity
 import com.hyypucs.y2sync.data.model.DownloadTaskEntity
 import com.hyypucs.y2sync.data.model.DownloadedFileEntity
+import com.hyypucs.y2sync.data.model.FileTimeCondition
 import com.hyypucs.y2sync.data.model.WebDavServerEntity
 import com.hyypucs.y2sync.data.network.RangeNotSupportedException
 import com.hyypucs.y2sync.data.network.RemoteStorageManager
@@ -173,6 +174,9 @@ class DownloadWorker @AssistedInject constructor(
 
         // 2차: 원격 디렉터리를 스캔하며 디렉터리 단위로 신규 등록된 태스크를 즉시 다운로드한다 (인터리브).
         // 기존의 "전체 스캔 완료 후 다운로드 시작" 구조에서는 트리가 클수록 첫 파일 도착이 늦어졌다.
+        // 파일 시간 조건은 잡마다 한 번만 파싱한다. 빈 문자열이면 ANY(상관없음)로 기존 동작과 동일하다.
+        val fileTimeCondition = FileTimeCondition.parse(job.fileTimeCondition)
+        var excludedByFileTime = 0
         setForeground(createForegroundInfo("원격 파일 목록 스캔 중 [${server.protocol}]: ${job.remotePath}"))
         val queue = ArrayDeque<String>()
         queue.add(job.remotePath)
@@ -208,6 +212,13 @@ class DownloadWorker @AssistedInject constructor(
                     }
                 } else {
                     if (!isSupportedMediaFile(res.name)) continue
+                    // 파일 시간 조건: 스캔 시점에 태스크 등록 전에 거른다. 태스크에는 원격 수정시간이
+                    // 저장되지 않아 나중에 걸러낼 수 없으며, 이미 대기열에 있는 태스크는 영향받지 않는다.
+                    // 시간 정보가 없는 파일은 조건이 걸린 잡에서 제외한다 (FileTimeCondition.matches 참조).
+                    if (!fileTimeCondition.matches(RemoteTimeParser.parseRemoteLastModified(res.lastModified))) {
+                        excludedByFileTime++
+                        continue
+                    }
                     if (repository.isFileAlreadyDownloaded(job.id, res.path)) continue
 
                     // 로컬 파일 중복 체크 (DB에 없으나 기기 내 동일 파일이 이미 존재하는 경우)
@@ -277,6 +288,10 @@ class DownloadWorker @AssistedInject constructor(
 
         if (scannedFilesCount > 0) {
             repository.insertLog(job.id, job.title, "INFO", "", "원격 하위 디렉토리 스캔 완료: 신규 다운로드 대상 ${scannedFilesCount}건 큐 등록")
+        }
+
+        if (excludedByFileTime > 0) {
+            repository.insertLog(job.id, job.title, "INFO", "", "파일 시간 조건(${fileTimeCondition.describe()})에 맞지 않아 제외: ${excludedByFileTime}건")
         }
     }
 

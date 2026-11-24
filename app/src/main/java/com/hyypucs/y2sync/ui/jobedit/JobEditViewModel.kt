@@ -4,6 +4,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hyypucs.y2sync.data.model.DownloadJobEntity
+import com.hyypucs.y2sync.data.model.FileTimeCondition
+import com.hyypucs.y2sync.data.model.FileTimeMode
 import com.hyypucs.y2sync.data.model.WebDavServerEntity
 import com.hyypucs.y2sync.data.network.RemoteStorageManager
 import com.hyypucs.y2sync.data.repository.SyncRepository
@@ -34,6 +36,9 @@ data class JobEditUiState(
     val autoDeleteHours: String = "48",
     val autoScanIntervalMinutes: String = "60",
     val timeWindows: List<String> = emptyList(), // "HH:mm-HH:mm" 리스트
+    val fileTimeMode: FileTimeMode = FileTimeMode.ANY, // 파일 수정시간 조건 모드 (기본 ANY: 상관없음)
+    val fileTimeFromMillis: Long? = null, // 조건 시작 (UTC epoch ms, 기기 로컬 시간으로 입력)
+    val fileTimeToMillis: Long? = null, // 조건 종료 (UTC epoch ms, 기기 로컬 시간으로 입력)
     val serverName: String = "",
     val serverProtocol: String = "WEBDAV", // WEBDAV, SMB, FTP, SFTP
     val serverBaseUrl: String = "https://",
@@ -82,6 +87,7 @@ class JobEditViewModel @Inject constructor(
                 if (job != null) {
                     val server = repository.getServerById(job.serverId)
                     val pwd = repository.getServerPassword(job.serverId).orEmpty()
+                    val fileTimeCondition = FileTimeCondition.parse(job.fileTimeCondition)
                     _uiState.value = _uiState.value.copy(
                         title = job.title,
                         serverId = job.serverId,
@@ -99,6 +105,9 @@ class JobEditViewModel @Inject constructor(
                         autoDeleteHours = job.autoDeleteHours.toString(),
                         autoScanIntervalMinutes = job.autoScanIntervalMinutes.toString(),
                         timeWindows = if (job.executionTimeWindows.isBlank()) emptyList() else job.executionTimeWindows.split(",").map { it.trim() }.filter { it.isNotEmpty() },
+                        fileTimeMode = fileTimeCondition.mode,
+                        fileTimeFromMillis = fileTimeCondition.fromMillis,
+                        fileTimeToMillis = fileTimeCondition.toMillis,
                         serverName = server?.name.orEmpty(),
                         serverProtocol = server?.protocol ?: "WEBDAV",
                         serverBaseUrl = server?.baseUrl ?: "https://",
@@ -146,6 +155,48 @@ class JobEditViewModel @Inject constructor(
             list.removeAt(index)
             _uiState.value = _uiState.value.copy(timeWindows = list)
         }
+    }
+
+    // 모드를 바꾸면 해당 모드에 필요한 경계가 비어 있을 때만 오늘 기준으로 채운다.
+    // ANY로 돌아가도 경계 값은 지우지 않아 다시 모드를 바꾸면 이전 입력이 살아 있다.
+    fun onFileTimeModeChange(mode: FileTimeMode) {
+        val s = _uiState.value
+        var from = s.fileTimeFromMillis
+        var to = s.fileTimeToMillis
+        if (mode == FileTimeMode.FROM || mode == FileTimeMode.BETWEEN) {
+            if (from == null) from = startOfTodayMillis()
+        }
+        if (mode == FileTimeMode.TO || mode == FileTimeMode.BETWEEN) {
+            if (to == null) to = endOfTodayMillis()
+        }
+        _uiState.value = s.copy(fileTimeMode = mode, fileTimeFromMillis = from, fileTimeToMillis = to)
+    }
+
+    fun onFileTimeFromChange(millis: Long) {
+        _uiState.value = _uiState.value.copy(fileTimeFromMillis = millis)
+    }
+
+    fun onFileTimeToChange(millis: Long) {
+        _uiState.value = _uiState.value.copy(fileTimeToMillis = millis)
+    }
+
+    private fun startOfTodayMillis(): Long {
+        return java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+
+    private fun endOfTodayMillis(): Long {
+        // 23:59:59.999 — "오늘까지"가 그날 마지막 파일까지 포함되도록 밀리초까지 채운다.
+        return java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 23)
+            set(java.util.Calendar.MINUTE, 59)
+            set(java.util.Calendar.SECOND, 59)
+            set(java.util.Calendar.MILLISECOND, 999)
+        }.timeInMillis
     }
 
     fun onServerNameChange(v: String) { _uiState.value = _uiState.value.copy(serverName = v) }
@@ -241,6 +292,7 @@ class JobEditViewModel @Inject constructor(
                 autoDeleteHours = state.autoDeleteHours.toIntOrNull() ?: 0,
                 autoScanIntervalMinutes = state.autoScanIntervalMinutes.toIntOrNull() ?: 60,
                 executionTimeWindows = state.timeWindows.map { it.trim() }.filter { it.isNotEmpty() }.joinToString(","),
+                fileTimeCondition = FileTimeCondition(state.fileTimeMode, state.fileTimeFromMillis, state.fileTimeToMillis).serialize(),
                 isActive = true
             )
 

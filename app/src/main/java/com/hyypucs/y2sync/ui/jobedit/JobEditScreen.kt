@@ -63,6 +63,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.hyypucs.y2sync.data.model.FileTimeMode
 import com.hyypucs.y2sync.ui.components.LocalDirectoryPickerDialog
 import com.hyypucs.y2sync.ui.components.RemoteDirectoryPickerDialog
 
@@ -126,10 +127,17 @@ fun JobEditScreen(
         .isBlank()
     val shareMissing = state.serverProtocol == "SMB" && state.serverRootPath.isBlank()
     val localMissing = !state.saveToMediaStore && state.localTreeUri.isBlank()
+    // 파일 시간 범위 역전은 저장 시 차단한다 (다른 저장 검증과 같은 saveProblems 패턴).
+    // state는 delegated property라 스마트 캐스트가 안 되므로 경계 값을 로컬 val로 먼저 받는다.
+    val fileTimeFrom = state.fileTimeFromMillis
+    val fileTimeTo = state.fileTimeToMillis
+    val fileTimeRangeInvalid = state.fileTimeMode == FileTimeMode.BETWEEN &&
+        fileTimeFrom != null && fileTimeTo != null && fileTimeFrom > fileTimeTo
     val saveProblems = buildList {
         if (addressMissing) add("서버 주소를 입력해 주세요")
         if (shareMissing) add("SMB 공유 폴더명을 입력해 주세요")
         if (localMissing) add("저장할 로컬 폴더를 선택해 주세요")
+        if (fileTimeRangeInvalid) add("파일 시간 조건의 종료 날짜·시간이 시작 날짜·시간보다 빠릅니다")
     }
 
     if (state.showRemotePicker) {
@@ -713,6 +721,16 @@ fun JobEditScreen(
                 onAddWindow = { viewModel.onAddTimeWindow(it) },
                 onUpdateWindow = { idx, win -> viewModel.onUpdateTimeWindow(idx, win) },
                 onRemoveWindow = { idx -> viewModel.onRemoveTimeWindow(idx) }
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+            FileTimeConditionSection(
+                mode = state.fileTimeMode,
+                fromMillis = state.fileTimeFromMillis,
+                toMillis = state.fileTimeToMillis,
+                onModeChange = { viewModel.onFileTimeModeChange(it) },
+                onFromChange = { viewModel.onFileTimeFromChange(it) },
+                onToChange = { viewModel.onFileTimeToChange(it) }
             )
 
             Spacer(modifier = Modifier.height(16.dp))
