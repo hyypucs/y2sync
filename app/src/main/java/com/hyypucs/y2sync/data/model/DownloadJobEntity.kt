@@ -53,6 +53,8 @@ data class DownloadJobEntity(
     val autoScanIntervalMinutes: Int = 60, // 신규 파일 자동 모니터링/스캔 주기 (분 단위, 0 = 수동)
     @ColumnInfo(name = "execution_time_windows", defaultValue = "")
     val executionTimeWindows: String = "", // 허용 수행 시간대 목록 (쉼표 구분: "09:00-12:00,22:00-06:00", 비어있으면 상시 수행)
+    @ColumnInfo(name = "file_time_condition", defaultValue = "")
+    val fileTimeCondition: String = "", // 파일 수정시간 조건 ("", "FROM:<ms>", "TO:<ms>", "BETWEEN:<from>:<to>", 비어있으면 시간 상관없음)
     @ColumnInfo(name = "is_active")
     val isActive: Boolean = true,
     @ColumnInfo(name = "created_at")

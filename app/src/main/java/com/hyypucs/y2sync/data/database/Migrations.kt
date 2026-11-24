@@ -102,3 +102,13 @@ val MIGRATION_10_11 = object : Migration(10, 11) {
         db.execSQL("ALTER TABLE `download_jobs` ADD COLUMN `execution_time_windows` TEXT NOT NULL DEFAULT ''")
     }
 }
+
+/**
+ * v11 → v12: 다운로드 잡에 파일 수정시간 조건(file_time_condition) 컬럼을 추가한다.
+ * 빈 문자열 = 시간 상관없음(ANY)이므로 기존 행은 마이그레이션 후에도 예전과 똑같이 동작한다.
+ */
+val MIGRATION_11_12 = object : Migration(11, 12) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `download_jobs` ADD COLUMN `file_time_condition` TEXT NOT NULL DEFAULT ''")
+    }
+}
